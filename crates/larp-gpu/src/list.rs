@@ -2969,6 +2969,8 @@ static THIN_FUNCTIONS: Table<160> = Table(thin::table(false));
 static NEWER_THIN_FUNCTIONS: Table<160> = Table(thin::table(true));
 
 mod thin;
+pub use thin::{set_stream_topology, update_dstorage_pressure};
+pub(crate) use thin::DetileQueued;
 
 /// Whether list calls are written down and translated by threads of ours
 /// (`LARP_DEFER_LISTS=1`/`auto`).

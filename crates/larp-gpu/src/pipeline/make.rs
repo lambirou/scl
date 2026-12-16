@@ -71,6 +71,9 @@ pub(crate) struct Pending {
     /// The worker making it at the lowest priority, its index + 1 (the
     /// rest after a `drawn` hold); 0 otherwise ([`raise_maker`]).
     maker: AtomicUsize,
+    /// Packed `(slot + 1) | (epoch << 8)` of the worker compiling this
+    /// pipeline right now, for wait-donation priority inheritance.
+    owner: AtomicU64,
 }
 
 // SAFETY: D3D12 objects are free-threaded; the graphics state (whose input
@@ -95,6 +98,7 @@ impl Pending {
             base: None,
             first: AtomicBool::new(false),
             maker: AtomicUsize::new(0),
+            owner: AtomicU64::new(0),
         }
     }
 
@@ -115,6 +119,7 @@ impl Pending {
             base: Some(base.clone()),
             first: AtomicBool::new(false),
             maker: AtomicUsize::new(0),
+            owner: AtomicU64::new(0),
         }
     }
 
@@ -527,6 +532,224 @@ static WORKER_RAISED: [AtomicBool; 32] = [const { AtomicBool::new(false) }; 32];
 /// Workers raised for a title thread that waited ([`raise_maker`]).
 static RAISED: AtomicU64 = AtomicU64::new(0);
 
+/// Wait-donation worker slots adapted from VODKA v0.7.6 (GPL-3.0-or-later).
+///
+/// A worker publishes an odd epoch while it compiles a pipeline. A title
+/// thread waiting for that pipeline can raise the owning worker to
+/// ABOVE_NORMAL for the remaining job; the worker restores its own baseline
+/// priority before taking the next pipeline.
+struct PipelineWorkerCtrl {
+    handle: usize,
+    boosted: bool,
+}
+
+#[repr(align(64))]
+struct PipelineWorkerSlot {
+    epoch: AtomicU64,
+    boosted: AtomicBool,
+    ctrl: Mutex<PipelineWorkerCtrl>,
+}
+
+impl PipelineWorkerSlot {
+    const fn new() -> Self {
+        Self {
+            epoch: AtomicU64::new(0),
+            boosted: AtomicBool::new(false),
+            ctrl: Mutex::new(PipelineWorkerCtrl { handle: 0, boosted: false }),
+        }
+    }
+
+    fn register_current_thread(&'static self) -> PipelineWorkerRegistration {
+        let mut ctrl = self.ctrl.lock().unwrap_or_else(|e| e.into_inner());
+        ctrl.handle = duplicate_current_thread_handle();
+        ctrl.boosted = false;
+        self.boosted.store(false, Ordering::Release);
+        PipelineWorkerRegistration(self)
+    }
+
+    fn is_boosted(&self) -> bool {
+        self.boosted.load(Ordering::SeqCst)
+    }
+
+    fn if_unboosted(&self, run: impl FnOnce()) {
+        let ctrl = self.ctrl.lock().unwrap_or_else(|e| e.into_inner());
+        if !ctrl.boosted {
+            run();
+        }
+    }
+
+    fn begin_recording(&self) -> u64 {
+        self.epoch.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn end_recording(&self) {
+        self.epoch.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn boost_if_epoch_with(
+        &self,
+        epoch: u64,
+        is_self: bool,
+        set_prio: impl FnOnce(usize, bool, bool) -> bool,
+    ) -> bool {
+        if epoch & 1 == 0 || self.epoch.load(Ordering::Acquire) != epoch || self.boosted.load(Ordering::Acquire) {
+            return false;
+        }
+        let mut ctrl = self.ctrl.lock().unwrap_or_else(|e| e.into_inner());
+        if ctrl.boosted || self.epoch.load(Ordering::SeqCst) != epoch {
+            return false;
+        }
+        // Publish `boosted` before re-checking the epoch (Dekker ordering):
+        // a worker leaving this job observes the boost and restores baseline.
+        self.boosted.store(true, Ordering::SeqCst);
+        if self.epoch.load(Ordering::SeqCst) != epoch {
+            self.boosted.store(false, Ordering::Release);
+            return false;
+        }
+        if set_prio(ctrl.handle, is_self, true) {
+            ctrl.boosted = true;
+            true
+        } else {
+            self.boosted.store(false, Ordering::Release);
+            false
+        }
+    }
+
+    fn ensure_normal_with(&self, mut set_prio: impl FnMut(usize, bool, bool) -> bool) -> bool {
+        if !self.is_boosted() {
+            return false;
+        }
+        let mut ctrl = self.ctrl.lock().unwrap_or_else(|e| e.into_inner());
+        if !ctrl.boosted {
+            self.boosted.store(false, Ordering::Release);
+            return false;
+        }
+        let restored = set_prio(ctrl.handle, true, false) || (ctrl.handle != 0 && set_prio(0, true, false));
+        if !restored {
+            drop(ctrl);
+            static WARNED: std::sync::Once = std::sync::Once::new();
+            WARNED.call_once(|| tracing::warn!("could not restore pipeline worker priority"));
+            return false;
+        }
+        ctrl.boosted = false;
+        self.boosted.store(false, Ordering::Release);
+        true
+    }
+}
+
+struct PipelineWorkerRegistration(&'static PipelineWorkerSlot);
+
+impl Drop for PipelineWorkerRegistration {
+    fn drop(&mut self) {
+        let handle = {
+            let mut ctrl = self.0.ctrl.lock().unwrap_or_else(|e| e.into_inner());
+            std::mem::take(&mut ctrl.handle)
+        };
+        #[cfg(windows)]
+        if handle != 0 {
+            // SAFETY: the slot owned this duplicate and no new boost can pass
+            // the even-epoch check after the last job.
+            unsafe { windows_sys::Win32::Foundation::CloseHandle(handle as _) };
+        }
+    }
+}
+
+static PIPELINE_SLOTS: [PipelineWorkerSlot; 32] = [const { PipelineWorkerSlot::new() }; 32];
+
+#[inline]
+fn pack_pipeline_owner(slot: usize, epoch: u64) -> u64 {
+    if slot >= 255 {
+        return 0;
+    }
+    ((slot as u64) + 1) | (epoch << 8)
+}
+
+#[inline]
+fn unpack_pipeline_owner(packed: u64) -> Option<(usize, u64)> {
+    let tag = (packed & 0xff) as usize;
+    if tag == 0 {
+        return None;
+    }
+    Some((tag - 1, packed >> 8))
+}
+
+#[cfg(windows)]
+fn duplicate_current_thread_handle() -> usize {
+    use windows_sys::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentThread, THREAD_SET_INFORMATION};
+    let mut handle: HANDLE = std::ptr::null_mut();
+    // SAFETY: pseudo-handles refer to the current process and thread. The
+    // duplicate is owned by the slot and closed on registration drop.
+    let ok = unsafe {
+        let proc = GetCurrentProcess();
+        DuplicateHandle(proc, GetCurrentThread(), proc, &mut handle, THREAD_SET_INFORMATION, 0, 0)
+    };
+    if ok != 0 {
+        return handle as usize;
+    }
+    // SAFETY: as above, fall back to same-access duplication.
+    let ok = unsafe {
+        let proc = GetCurrentProcess();
+        DuplicateHandle(proc, GetCurrentThread(), proc, &mut handle, 0, 0, DUPLICATE_SAME_ACCESS)
+    };
+    if ok != 0 { handle as usize } else { 0 }
+}
+
+#[cfg(not(windows))]
+fn duplicate_current_thread_handle() -> usize {
+    0
+}
+
+#[cfg(windows)]
+fn set_pipeline_thread_priority(handle: usize, is_self: bool, level: i32) -> bool {
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority};
+    let target = if handle != 0 {
+        handle as _
+    } else if is_self {
+        // SAFETY: pseudo-handle used synchronously on the calling thread.
+        unsafe { GetCurrentThread() }
+    } else {
+        return false;
+    };
+    // SAFETY: target is either this thread's pseudo-handle or a live duplicated worker handle.
+    unsafe { SetThreadPriority(target, level) != 0 }
+}
+
+#[cfg(not(windows))]
+fn set_pipeline_thread_priority(_handle: usize, _is_self: bool, _level: i32) -> bool {
+    false
+}
+
+fn wait_donation_priority() -> i32 {
+    static LEVEL: OnceLock<i32> = OnceLock::new();
+    *LEVEL.get_or_init(|| match std::env::var("LARP_PIPELINE_WAIT_PRIORITY") {
+        Ok(v)
+            if matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "normal" | "0" | "off" | "false" | "no"
+            ) =>
+        {
+            windows_sys::Win32::System::Threading::THREAD_PRIORITY_NORMAL
+        }
+        _ => windows_sys::Win32::System::Threading::THREAD_PRIORITY_ABOVE_NORMAL,
+    })
+}
+
+/// Raises the worker currently making `p` while a title thread waits for it.
+fn boost_pipeline_owner(p: &Pending) {
+    let Some((index, epoch)) = unpack_pipeline_owner(p.owner.load(Ordering::Acquire)) else {
+        return;
+    };
+    let Some(slot) = PIPELINE_SLOTS.get(index) else {
+        return;
+    };
+    let level = wait_donation_priority();
+    slot.boost_if_epoch_with(epoch, false, |handle, own, above| {
+        let _ = above;
+        set_pipeline_thread_priority(handle, own, level)
+    });
+}
+
 /// A draw or dispatch asks for `p`, not made yet: a worker that makes it at
 /// the lowest priority (one of the rest after a `drawn` hold, taken before
 /// anything asked) is raised to normal, the title thread's own, so the
@@ -632,6 +855,7 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
     if p.made.get().is_none() {
         start(p, REQUESTED);
         raise_maker(p);
+        boost_pipeline_owner(p);
         if first_ask && !holding_input() {
             ask_family(p);
         }
@@ -962,6 +1186,7 @@ fn wait_for(p: &Arc<Pending>, frame: u64) {
         let mut held = lock.lock().unwrap_or_else(|e| e.into_inner());
         let mut said = Duration::from_secs(60);
         while p.made.get().is_none() {
+            boost_pipeline_owner(p);
             held = done.wait_timeout(held, Duration::from_secs(1)).unwrap_or_else(|e| e.into_inner()).0;
             if started.elapsed() >= said {
                 said *= 2;
@@ -1312,6 +1537,7 @@ fn until_made(p: &Pending, left: Duration) {
     let (lock, done) = &DONE;
     let mut held = lock.lock().unwrap_or_else(|e| e.into_inner());
     while p.made.get().is_none() {
+        boost_pipeline_owner(p);
         let rest = left.saturating_sub(started.elapsed());
         if rest.is_zero() {
             break;
@@ -2365,14 +2591,17 @@ fn workers() -> bool {
                 .name(format!("larp-pipelines-{i}"))
                 .spawn(move || {
                     use windows::Win32::System::Threading::{
-                        GetCurrentThread, GetCurrentThreadId, OpenThread, SetThreadPriority,
-                        THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_LOWEST, THREAD_SET_LIMITED_INFORMATION,
+                        GetCurrentThreadId, OpenThread, THREAD_SET_LIMITED_INFORMATION,
                     };
+                    use windows_sys::Win32::System::Threading::{
+                        THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_LOWEST,
+                    };
+                    let slot = &PIPELINE_SLOTS[i.min(PIPELINE_SLOTS.len() - 1)];
+                    let _registration = slot.register_current_thread();
+                    let mut base_prio = THREAD_PRIORITY_BELOW_NORMAL;
                     // Below the title's own threads (loading, recording).
                     // SAFETY: a plain call on our own thread.
-                    unsafe {
-                        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-                    }
+                    let _ = set_pipeline_thread_priority(0, true, base_prio);
                     // A handle a title thread that waits can raise this one
                     // by ([`raise_maker`]); kept open for the process's life.
                     if let Some(slot) = WORKER_THREADS.get(i) {
@@ -2401,20 +2630,32 @@ fn workers() -> bool {
                         }
                         if lowest != Some(low) {
                             lowest = Some(low);
-                            let priority = if low { THREAD_PRIORITY_LOWEST } else { THREAD_PRIORITY_BELOW_NORMAL };
-                            // SAFETY: as above.
-                            unsafe {
-                                let _ = SetThreadPriority(GetCurrentThread(), priority);
-                            }
+                            base_prio = if low { THREAD_PRIORITY_LOWEST } else { THREAD_PRIORITY_BELOW_NORMAL };
+                            // A wait donation can still be active from the previous
+                            // compile; do not overwrite it with the baseline here.
+                            slot.if_unboosted(|| {
+                                let _ = set_pipeline_thread_priority(0, true, base_prio);
+                            });
                         }
                         if low {
                             p.maker.store(i + 1, Ordering::Relaxed);
                         }
+                        let epoch = slot.begin_recording();
+                        let token = pack_pipeline_owner(i, epoch);
+                        p.owner.store(token, Ordering::Release);
                         let began = Instant::now();
                         BUSY.fetch_add(1, Ordering::Relaxed);
                         p.make();
                         BUSY.fetch_sub(1, Ordering::Relaxed);
                         p.maker.store(0, Ordering::Relaxed);
+                        let _ = p.owner.compare_exchange(token, 0, Ordering::Release, Ordering::Relaxed);
+                        slot.end_recording();
+                        if slot.is_boosted() {
+                            // Restore the worker's own baseline before the next job.
+                            let _ = slot.ensure_normal_with(|handle, own, _| {
+                                set_pipeline_thread_priority(handle, own, base_prio)
+                            });
+                        }
                         let ns = |d: Duration| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX);
                         WORKER_NS[0].fetch_add(ns(began - asked), Ordering::Relaxed);
                         WORKER_NS[1].fetch_add(ns(began.elapsed()), Ordering::Relaxed);
@@ -2653,6 +2894,35 @@ mod tests {
         assert_eq!(parse_wait_budget(Some("invalid")), None);
         assert_eq!(parse_wait_budget(Some("8")), Some(Duration::from_millis(8)));
         assert_eq!(parse_wait_budget(Some(" 12 ")), Some(Duration::from_millis(12)));
+    }
+
+    #[test]
+    fn wait_donation_boosts_only_the_matching_active_epoch_and_restores() {
+        let slot = PipelineWorkerSlot::new();
+        let epoch = slot.begin_recording();
+        assert_eq!(epoch & 1, 1, "an active job has an odd epoch");
+        assert!(!slot.boost_if_epoch_with(epoch + 2, false, |_, _, _| true));
+        assert!(slot.boost_if_epoch_with(epoch, false, |_, _, above| above));
+        assert!(slot.is_boosted());
+        assert!(!slot.boost_if_epoch_with(epoch, false, |_, _, _| true), "already boosted");
+        let mut restored = 0;
+        assert!(slot.ensure_normal_with(|_, _, above| {
+            assert!(!above);
+            restored += 1;
+            true
+        }));
+        assert_eq!(restored, 1);
+        assert!(!slot.is_boosted());
+        slot.end_recording();
+        assert!(!slot.boost_if_epoch_with(epoch, false, |_, _, _| true), "job ended");
+    }
+
+    #[test]
+    fn pipeline_owner_tokens_roundtrip() {
+        let token = pack_pipeline_owner(7, 11);
+        assert_eq!(unpack_pipeline_owner(token), Some((7, 11)));
+        assert_eq!(pack_pipeline_owner(255, 1), 0);
+        assert_eq!(unpack_pipeline_owner(0), None);
     }
 
     #[test]

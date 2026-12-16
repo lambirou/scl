@@ -48,7 +48,7 @@
 
 use super::*;
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::*};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use crate::draw::{IndexView, VertexView};
@@ -301,10 +301,10 @@ impl Front {
             // chunk too, in order.
             return;
         }
-        // Not deferring: translated here, at once, as without the deferral
-        // ([`adapt`]). Not while this thread rewrites a global table: the
-        // translation would wait for the rewrite it is inside.
-        if !deferring() && !REWRITING.get() {
+        // Not deferring, or streaming pressure is critical: translated here at
+        // once, as without the deferral ([`adapt`]). Never while this thread
+        // rewrites a global table: translation would wait for that rewrite.
+        if !REWRITING.get() && (!deferring() || stream_pressure() == Pressure::Critical) {
             recording.clone().run_guarded();
             return;
         }
@@ -430,6 +430,222 @@ fn give_back(streams: Vec<Vec<u64>>) {
 static READY: Mutex<VecDeque<Arc<Recording>>> = Mutex::new(VecDeque::new());
 static WORK: Condvar = Condvar::new();
 
+/// Workers currently translating a recording; capped while streaming pressure is high.
+static ACTIVE_WORKERS: AtomicUsize = AtomicUsize::new(0);
+
+fn opt_in_flag(asked: Option<&str>) -> bool {
+    asked.map(str::trim).is_some_and(|v| {
+        v == "1"
+            || v.eq_ignore_ascii_case("on")
+            || v.eq_ignore_ascii_case("true")
+            || v.eq_ignore_ascii_case("yes")
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+enum Pressure {
+    Calm = 0,
+    Active = 1,
+    Critical = 2,
+}
+
+/// Only small non-hybrid CPUs shed translation; larger hosts keep their workers.
+fn can_shed(logical: usize, physical: usize, background: usize) -> bool {
+    background == 0 && (logical <= 12 || (1..=6).contains(&physical))
+}
+
+#[derive(Default)]
+#[repr(align(64))]
+struct StreamPressure {
+    /// Oldest queue timestamp in ms, urgent flag and depth (saturated at 16).
+    reads: AtomicU64,
+    detiles: AtomicUsize,
+    /// Low two bits are Pressure. Upper bits hold the step-down deadline.
+    state: AtomicU64,
+}
+
+#[cfg(not(test))]
+fn stream() -> &'static StreamPressure {
+    static STREAM: StreamPressure = StreamPressure {
+        reads: AtomicU64::new(0),
+        detiles: AtomicUsize::new(0),
+        state: AtomicU64::new(0),
+    };
+    &STREAM
+}
+
+// Keep each test's pressure local so concurrent tests do not feed one another.
+#[cfg(test)]
+fn stream() -> Arc<StreamPressure> {
+    thread_local! {
+        static STREAM: Arc<StreamPressure> = Arc::default();
+    }
+    STREAM.with(Arc::clone)
+}
+
+// Opt-in (default off): matches VODKA v0.7.6. The rest of #1896 defaults to on
+// in Vodka, while on our fork the AMD scheduler stays unchanged unless asked.
+fn stream_enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| opt_in_flag(std::env::var("LARP_THIN_STREAM_YIELD").ok().as_deref()))
+}
+
+fn stream_ms(at: std::time::Instant) -> u64 {
+    static START: OnceLock<std::time::Instant> = OnceLock::new();
+    at.saturating_duration_since(*START.get_or_init(|| at)).as_millis() as u64
+}
+
+impl StreamPressure {
+    fn publish(&self, waiting: usize, oldest: u64, urgent: bool) {
+        let reads = if waiting == 0 {
+            0
+        } else {
+            (oldest << 6) | (u64::from(urgent) << 5) | waiting.min(16) as u64
+        };
+        self.reads.store(reads, Release);
+    }
+
+    // Re-evaluate on reads as well as writes: a staging stall ages even when
+    // no worker is running, and an empty queue has no later event to clear it.
+    fn sample(&self, now: u64, enabled: bool, shed: bool) -> Pressure {
+        if !enabled || !shed {
+            return Pressure::Calm;
+        }
+        let mut old = self.state.load(Acquire);
+        loop {
+            let reads = self.reads.load(Acquire);
+            let waiting = reads & 31;
+            let urgent = reads & 32 != 0;
+            let age = if waiting != 0 { now.saturating_sub(reads >> 6) } else { 0 };
+            let detiles = self.detiles.load(Acquire);
+            let critical = age >= 40 || waiting >= 16 || urgent && age >= 15 || detiles >= 24;
+            let active = waiting >= 4 || age >= 12 || detiles >= 8;
+            let quiet = waiting < 2 && age < 8 && detiles < 4;
+            let deadline = old >> 2;
+            let (level, until) = if critical {
+                (Pressure::Critical, 0)
+            } else if old & 3 == 2 && (age >= 15 || waiting >= 4 || detiles >= 4) {
+                (Pressure::Critical, 0)
+            } else if old & 3 == 2 && (deadline == 0 || now < deadline) {
+                (Pressure::Critical, if deadline == 0 { now + 200 } else { deadline })
+            } else if active || old != 0 && !quiet {
+                (Pressure::Active, 0)
+            } else if old != 0 {
+                let end = match (old & 3, deadline) {
+                    (2, t) => t + 150,
+                    (_, 0) => now + 150,
+                    (_, t) => t,
+                };
+                if now < end {
+                    (Pressure::Active, end)
+                } else {
+                    (Pressure::Calm, 0)
+                }
+            } else {
+                (Pressure::Calm, 0)
+            };
+            let new = (until << 2) | level as u64;
+            if new == old {
+                return level;
+            }
+            match self.state.compare_exchange_weak(old, new, AcqRel, Acquire) {
+                Ok(_) => return level,
+                Err(actual) => old = actual,
+            }
+        }
+    }
+
+    #[inline]
+    fn pressure(&self) -> Pressure {
+        if self.state.load(Acquire) == 0
+            && self.reads.load(Acquire) == 0
+            && self.detiles.load(Acquire) < 8
+        {
+            return Pressure::Calm;
+        }
+        // Gate all three consumers together: admission, chunk yields and
+        // inline translation. Check the placement hint even if it arrived late.
+        let (physical, background) = TOPOLOGY.get().copied().unwrap_or_default();
+        let shed = can_shed(frame_threads(), physical, background);
+        self.sample(stream_ms(std::time::Instant::now()), stream_enabled(), shed)
+    }
+}
+
+fn frame_threads() -> usize {
+    static LOGICAL: OnceLock<usize> = OnceLock::new();
+    *LOGICAL.get_or_init(crate::host::effective_frame_threads)
+}
+
+static TOPOLOGY: OnceLock<(usize, usize)> = OnceLock::new();
+
+/// Called by thread placement before the first title list: host physical
+/// core count and dedicated background (E-core) count.
+pub fn set_stream_topology(physical: usize, background: usize) {
+    let _ = TOPOLOGY.set((physical, background));
+}
+
+#[inline]
+fn stream_pressure() -> Pressure {
+    stream().pressure()
+}
+
+/// Called with the DirectStorage scheduler locked. Never acquire READY or
+/// initialize the device here. Keep the timestamp so queue age keeps advancing.
+/// Returns the same feature switch for the reader's urgent boost.
+pub fn update_dstorage_pressure(
+    waiting: usize,
+    oldest: Option<std::time::Instant>,
+    urgent: bool,
+) -> bool {
+    let enabled = stream_enabled();
+    if enabled {
+        let bus = stream();
+        bus.publish(waiting, oldest.map_or(0, stream_ms), urgent);
+        bus.pressure();
+    }
+    enabled
+}
+
+/// A queued detile marker. Dequeue and job drop both release the count.
+pub(crate) struct DetileQueued {
+    #[cfg(test)]
+    bus: Arc<StreamPressure>,
+}
+
+impl DetileQueued {
+    pub(crate) fn new() -> Self {
+        let bus = stream();
+        if stream_enabled() && matches!(bus.detiles.fetch_add(1, AcqRel), 0 | 3 | 7 | 23) {
+            bus.pressure();
+        }
+        Self {
+            #[cfg(test)]
+            bus,
+        }
+    }
+}
+
+impl Drop for DetileQueued {
+    fn drop(&mut self) {
+        #[cfg(test)]
+        let bus = &self.bus;
+        #[cfg(not(test))]
+        let bus = stream();
+        if stream_enabled() && matches!(bus.detiles.fetch_sub(1, AcqRel), 1 | 4 | 8 | 24) {
+            bus.pressure();
+        }
+    }
+}
+
+fn background_limit(n: usize, pressure: Pressure) -> usize {
+    if pressure == Pressure::Calm {
+        n
+    } else {
+        (n / 2).clamp(1, 3)
+    }
+}
+
 
 /// Lists of ours no recording uses.
 static BACKS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
@@ -540,14 +756,22 @@ impl Recording {
     }
 
     fn run_guarded(self: &Arc<Self>) {
-        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run())).is_err() {
+        self.run_guarded_with(false);
+    }
+
+    fn run_worker_guarded(self: &Arc<Self>) {
+        self.run_guarded_with(true);
+    }
+
+    fn run_guarded_with(self: &Arc<Self>, worker: bool) {
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run(worker))).is_err() {
             crate::host::fail(format_args!("a thread that translates lists panicked"));
         }
     }
 
     /// Translates what there is. Combines recording the previous chunk's
     /// completion with popping the next chunk under a single `self.inner` lock.
-    fn run(self: &Arc<Self>) {
+    fn run(self: &Arc<Self>, worker: bool) {
         let mut prev: Option<(Vec<u64>, bool)> = None;
         let mut back: This = std::ptr::null();
         loop {
@@ -584,6 +808,28 @@ impl Recording {
                         let (c, _) = prev.take().unwrap();
                         (c, false)
                     } else {
+                        // Under streaming pressure, return excess background
+                        // work at a chunk boundary so a submitter's recording
+                        // can take the worker. Nothing is lost: the recording
+                        // stays scheduled in READY with its remaining chunks.
+                        if worker && !inner.chunks.is_empty() {
+                            let pressure = stream_pressure();
+                            if pressure != Pressure::Calm {
+                                let limit = background_limit(threads(), pressure);
+                                if ACTIVE_WORKERS.load(Acquire) > limit
+                                    && let Ok(mut ready) = READY.try_lock()
+                                {
+                                    ready.push_back(self.clone());
+                                    drop(ready);
+                                    drop(inner);
+                                    if wake {
+                                        self.moved.notify_all();
+                                    }
+                                    WORK.notify_one();
+                                    return;
+                                }
+                            }
+                        }
                         let next_chunk = inner.chunks.pop_front();
                         if next_chunk.is_none() {
                             inner.scheduled = false;
@@ -723,13 +969,29 @@ fn start() {
                 let recording = {
                     let mut ready = held(&READY);
                     loop {
-                        if let Some(r) = ready.pop_front() {
+                        let pressure = stream_pressure();
+                        let capped = !ready.is_empty()
+                            && pressure != Pressure::Calm
+                            && ACTIVE_WORKERS.load(Acquire) >= background_limit(n, pressure);
+                        if !capped
+                            && let Some(r) = ready.pop_front()
+                        {
+                            ACTIVE_WORKERS.fetch_add(1, AcqRel);
                             break r;
                         }
-                        ready = WORK.wait(ready).unwrap_or_else(|e| e.into_inner());
+                        ready = if capped {
+                            WORK
+                                .wait_timeout(ready, std::time::Duration::from_millis(20))
+                                .unwrap_or_else(|e| e.into_inner())
+                                .0
+                        } else {
+                            WORK.wait(ready).unwrap_or_else(|e| e.into_inner())
+                        };
                     }
                 };
-                recording.run_guarded();
+                recording.run_worker_guarded();
+                ACTIVE_WORKERS.fetch_sub(1, Release);
+                WORK.notify_one();
             }
         };
         if let Err(e) = std::thread::Builder::new().name(format!("larp-list-{i}")).spawn(worker) {
@@ -1922,5 +2184,32 @@ mod upload_tests {
         // Leaving/dropping the recording must release the pinned ref and free `Dummy`.
         list.thin.leave();
         assert!(dropped.load(Ordering::SeqCst), "pinned COM object must be released when recording ends");
+    }
+}
+
+#[cfg(test)]
+mod stream_pressure_tests {
+    use super::*;
+
+    #[test]
+    fn pressure_escalates_on_waiting_and_decays_to_calm() {
+        let bus = StreamPressure::default();
+        bus.reads.store((1_000 << 6) | 16, Release);
+        assert_eq!(bus.sample(1_000, true, true), Pressure::Critical);
+        bus.reads.store(0, Release);
+        assert_eq!(bus.sample(1_000, true, true), Pressure::Critical, "200 ms hold");
+        assert_eq!(bus.sample(1_300, true, true), Pressure::Active);
+        assert_eq!(bus.sample(1_400, true, true), Pressure::Calm);
+        assert_eq!(bus.sample(1_400, false, true), Pressure::Calm);
+        assert_eq!(bus.sample(1_400, true, false), Pressure::Calm);
+    }
+
+    #[test]
+    fn stream_yield_sheds_only_small_non_hybrid_hosts() {
+        assert!(can_shed(12, 6, 0));
+        assert!(can_shed(8, 4, 0));
+        assert!(can_shed(12, 8, 0));
+        assert!(!can_shed(16, 8, 0));
+        assert!(!can_shed(12, 6, 2), "hybrid CPUs keep their E-core placement");
     }
 }

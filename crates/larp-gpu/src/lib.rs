@@ -159,6 +159,12 @@ pub use host::{
     alt_enter, ask_borderless, ask_display_mode, borderless_status, display_mode_status, on_background_thread,
     on_every_report, on_failure, on_frame_thread, on_report, on_window_input, set_frame_threads, window_input,
 };
+
+/// Effective logical processor count after thread placement (for scheduling
+/// decisions shared by the GPU and streaming workers).
+pub fn frame_thread_count() -> usize {
+    host::effective_frame_threads()
+}
 pub use hostmem::title_wc_heap;
 pub use titleviews::title_memory_view;
 /// For the runtime's changes of mapping (`larp-hle` xmem): `f`, a call

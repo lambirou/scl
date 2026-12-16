@@ -264,7 +264,10 @@ fn mode() -> Mode {
 /// start ([`frame_thread`]). Called once, before any title code runs.
 pub fn start() {
     larp_gpu::on_frame_thread(frame_thread);
-    if let Some(mask) = bound_to() {
+    let bound = bound_to();
+    let physical = classed_cores().map(|cores| cores.len()).unwrap_or(0);
+    larp_gpu::list::set_stream_topology(physical, background_ecores_count());
+    if let Some(mask) = bound {
         larp_gpu::set_frame_threads(mask.count_ones() as usize);
         if background_ecores_mask().is_some() {
             larp_gpu::on_background_thread(bind_background_ecores);

@@ -1080,6 +1080,9 @@ struct Result_ {
     most: f32,
     median_ms: f32,
     p99_ms: f32,
+    slow_50: usize,
+    slow_100: usize,
+    max_ms: f32,
 }
 
 /// Frames a second from the mean of the longest `share` of the frame times (at least one).
@@ -1093,6 +1096,8 @@ fn result(frames: &[f32]) -> Option<Result_> {
         return None;
     }
     let total: f32 = frames.iter().sum();
+    let slow_50 = frames.iter().filter(|&&ms| ms >= 50.0).count();
+    let slow_100 = frames.iter().filter(|&&ms| ms >= 100.0).count();
     let mut sorted = frames.to_vec();
     sorted.sort_by(|a, b| b.total_cmp(a));
     let at = |share: f32| sorted[((sorted.len() - 1) as f32 * share) as usize];
@@ -1106,6 +1111,9 @@ fn result(frames: &[f32]) -> Option<Result_> {
         most: 1000.0 / sorted[sorted.len() - 1],
         median_ms: at(0.5),
         p99_ms: at(0.01),
+        slow_50,
+        slow_100,
+        max_ms: sorted[0],
     })
 }
 
@@ -1181,8 +1189,11 @@ fn finished(b: &Bench) -> String {
         longest_ms = b.longest.0,
         longest_in_route = b.longest.1,
         longest_at_second = b.longest.2,
-        "benchmark: {:.1} fps average, 1% low {:.1}, 0.1% low {:.1}, least {:.1}, most {:.1}; frame time median {:.1} ms, 99th percentile {:.1} ms",
-        r.average, r.low_1, r.low_01, r.least, r.most, r.median_ms, r.p99_ms
+        slow_50 = r.slow_50,
+        slow_100 = r.slow_100,
+        max_ms = format_args!("{:.2}", r.max_ms),
+        "benchmark: {:.1} fps average, 1% low {:.1}, 0.1% low {:.1}, least {:.1}, most {:.1}; frame time median {:.1} ms, 99th percentile {:.1} ms, worst {:.1} ms; frames >= 50 ms {}, >= 100 ms {}",
+        r.average, r.low_1, r.low_01, r.least, r.most, r.median_ms, r.p99_ms, r.max_ms, r.slow_50, r.slow_100
     );
     let text = format!(
         "larp benchmark, {when} UTC\r\n\
@@ -1192,8 +1203,9 @@ fn finished(b: &Bench) -> String {
          1% low:        {:.1} fps\r\n\
          0.1% low:      {:.1} fps\r\n\
          least, most:   {:.1} fps, {:.1} fps\r\n\
-         frame time:    median {:.2} ms, 99th percentile {:.2} ms\r\n",
-        b.played.as_secs_f32(), r.frames, r.seconds, r.average, r.low_1, r.low_01, r.least, r.most, r.median_ms, r.p99_ms
+         frame time:    median {:.2} ms, 99th percentile {:.2} ms, worst {:.2} ms\r\n\
+         hitches:       >= 50 ms: {}, >= 100 ms: {}\r\n",
+        b.played.as_secs_f32(), r.frames, r.seconds, r.average, r.low_1, r.low_01, r.least, r.most, r.median_ms, r.p99_ms, r.max_ms, r.slow_50, r.slow_100
     );
     let folder = dir();
     let csv = folder.join("results.csv");
@@ -1202,14 +1214,15 @@ fn finished(b: &Bench) -> String {
         n => n.to_string(),
     };
     let line = format!(
-        "{when},{:.1},{},{:.2},{:.2},{:.2},{:.2},{:.2},{:.3},{:.3},{of}\r\n",
-        r.seconds, r.frames, r.average, r.low_1, r.low_01, r.least, r.most, r.median_ms, r.p99_ms
+        "{when},{:.1},{},{:.2},{:.2},{:.2},{:.2},{:.2},{:.3},{:.3},{of},{},{},{:.3}\r\n",
+        r.seconds, r.frames, r.average, r.low_1, r.low_01, r.least, r.most, r.median_ms, r.p99_ms, r.slow_50, r.slow_100, r.max_ms
     );
-    const HEADER: &str = "time_utc,seconds,frames,average_fps,low_1_fps,low_01_fps,least_fps,most_fps,median_ms,p99_ms,route";
-    // A file from before the route's column gets the heading of now; its lines stay (no route named).
+    const HEADER: &str = "time_utc,seconds,frames,average_fps,low_1_fps,low_01_fps,least_fps,most_fps,median_ms,p99_ms,route,slow_50,slow_100,max_ms";
+    // A file from an older layout gets the heading of now; its lines stay and
+    // read as empty values in the new columns.
     if let Ok(old) = std::fs::read_to_string(&csv)
         && let Some((first, lines)) = old.split_once('\n')
-        && !first.trim_end().ends_with(",route")
+        && first.trim_end() != HEADER
     {
         let _ = std::fs::write(&csv, format!("{HEADER}\r\n{lines}"));
     }
@@ -1377,7 +1390,20 @@ mod tests {
         assert!((r.low_01 - 20.0).abs() < 0.01);
         assert!((r.least - 20.0).abs() < 0.01 && (r.most - 100.0).abs() < 0.01);
         assert!((r.median_ms - 10.0).abs() < 0.01 && (r.p99_ms - 50.0).abs() < 0.01);
+        assert_eq!(r.slow_50, 10);
+        assert_eq!(r.slow_100, 0);
+        assert!((r.max_ms - 50.0).abs() < 0.01);
         assert!(result(&frames[..5]).is_none());
+    }
+
+    #[test]
+    fn hitches_count_the_frames_at_or_over_each_limit() {
+        let mut frames = vec![16.0f32; 97];
+        frames.extend([50.0, 99.9, 100.0]);
+        let r = result(&frames).unwrap();
+        assert_eq!(r.slow_50, 3);
+        assert_eq!(r.slow_100, 1);
+        assert!((r.max_ms - 100.0).abs() < 0.01);
     }
 
     #[test]

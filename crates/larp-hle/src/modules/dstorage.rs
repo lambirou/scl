@@ -31,6 +31,7 @@ use std::os::windows::fs::FileExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
 
 use larp_formats::bcpack::{self, Tables};
 use larp_gpu::mips::Destination;
@@ -527,7 +528,7 @@ struct Lane {
     /// Submitted, by sequence number: reads not started (with when they
     /// were submitted, and their destination: [`Command::Read`]), status
     /// entries not written, reads running, and failures not yet reported.
-    reads: VecDeque<(u64, QueuedRequest, Stamp, Option<Destination>)>,
+    reads: VecDeque<(u64, QueuedRequest, Stamp, Instant, Option<Destination>)>,
     statuses: VecDeque<(u64, Status)>,
     /// Reads running, each with its destination range if it names an
     /// address ([`Request::address_destination`]).
@@ -550,6 +551,66 @@ struct Job {
     into: Option<Destination>,
     staging: u64,
     queued: Stamp,
+    boost: ReadBoost,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ReadBoost {
+    None,
+    Normal,
+    Urgent,
+}
+
+impl ReadBoost {
+    fn for_read(burst: bool, waiting: usize, class: usize, age: Duration, stream_yield: bool) -> Self {
+        if stream_yield && (age >= Duration::from_millis(30) || class >= 2 && age >= Duration::from_millis(10)) {
+            Self::Urgent
+        } else if burst || waiting >= 8 || age >= Duration::from_millis(4) {
+            Self::Normal
+        } else {
+            Self::None
+        }
+    }
+}
+
+// On shared CPUs only reader zero may match the frame threads, and only for
+// an aged read. Preserve the two leading readers on larger hosts.
+fn active_priority(
+    base: i32,
+    burst: bool,
+    adaptive: bool,
+    boost: ReadBoost,
+    large_host: bool,
+    reader: usize,
+) -> i32 {
+    if !adaptive || boost == ReadBoost::None {
+        return base;
+    }
+    if !burst && (large_host && reader < 2 || reader == 0 && boost == ReadBoost::Urgent) {
+        base.max(windows_sys::Win32::System::Threading::THREAD_PRIORITY_ABOVE_NORMAL)
+    } else {
+        base.max(windows_sys::Win32::System::Threading::THREAD_PRIORITY_NORMAL)
+    }
+}
+
+fn set_worker_priority(priority: i32, burst: bool) -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority};
+        // SAFETY: the pseudo-handle refers to this worker.
+        if unsafe { SetThreadPriority(GetCurrentThread(), priority) } == 0 {
+            let error = std::io::Error::last_os_error();
+            tracing::warn!(priority, burst, %error, "dstorage: setting worker priority failed");
+            false
+        } else {
+            true
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (priority, burst);
+        false
+    }
 }
 
 // SAFETY: as for `Lane`.
@@ -641,10 +702,10 @@ fn scheduler() -> Option<&'static Scheduler> {
             .map(|n| n.clamp(1, 64))
             .unwrap_or(default_workers);
         let started = (0..workers)
-            .filter(|i| {
+            .filter(|&i| {
                 std::thread::Builder::new()
                     .name(format!("dstorage {i}"))
-                    .spawn(|| work(scheduler))
+                    .spawn(move || work(scheduler, i))
                     .is_ok()
             })
             .count();
@@ -681,27 +742,47 @@ fn depth_now() -> (usize, usize) {
 }
 
 /// A worker: runs the next read of the most deserving queue.
-fn work(scheduler: &'static Scheduler) {
+fn work(scheduler: &'static Scheduler, reader: usize) {
     crate::modules::placement::bind_background_ecores(true);
-    #[cfg(windows)]
-    // SAFETY: pseudo-handle is valid for the current thread; keep decompression at NORMAL
-    // so Windows never starves world/map streaming behind game threads on 6C/12T CPUs (#185),
-    // while audio workers stay protected at HIGHEST / TIME_CRITICAL.
-    unsafe {
-        windows_sys::Win32::System::Threading::SetThreadPriority(
-            windows_sys::Win32::System::Threading::GetCurrentThread(),
-            windows_sys::Win32::System::Threading::THREAD_PRIORITY_NORMAL,
-        );
-    }
+    // Keep decompression at NORMAL so Windows never starves world/map streaming
+    // behind game threads on 6C/12T CPUs (#185), while audio workers stay
+    // protected at HIGHEST / TIME_CRITICAL. Under LARP_THIN_STREAM_YIELD the
+    // leading readers may inherit a bounded ABOVE_NORMAL window for aged reads.
+    let base = windows_sys::Win32::System::Threading::THREAD_PRIORITY_NORMAL;
+    let adaptive = true;
+    let large_host = larp_gpu::frame_thread_count() > 16;
+    let mut current = base;
+    let _ = set_worker_priority(base, false);
     let mut lanes = scheduler.lock();
     loop {
         let Some(mut job) = lanes.start() else {
+            if current != base {
+                drop(lanes);
+                let restored = set_worker_priority(base, false);
+                lanes = scheduler.lock();
+                if restored {
+                    current = base;
+                    continue;
+                }
+            }
             lanes = scheduler.work.wait(lanes).unwrap_or_else(|e| e.into_inner());
             continue;
         };
         drop(lanes);
+        let priority = active_priority(base, false, adaptive, job.boost, large_host, reader);
+        if priority != current && set_worker_priority(priority, false) {
+            current = priority;
+        }
         stats::started(job.queued);
         let result = execute(&job.request, job.into.as_ref());
+        if !large_host
+            && adaptive
+            && current > base
+            && current > windows_sys::Win32::System::Threading::THREAD_PRIORITY_NORMAL
+            && set_worker_priority(base, false)
+        {
+            current = base;
+        }
         // Release source staging budget before synchronous mip landing so another
         // queued read can enter staging without waiting on GPU upload scheduling.
         if matches!(job.into, Some(Destination::Buffer(_))) && job.staging > 0 {
@@ -734,6 +815,29 @@ fn work(scheduler: &'static Scheduler) {
 }
 
 impl Lanes {
+    /// Waiting reads, oldest submission time and whether a High/Realtime lane waits.
+    fn pressure_snapshot(&self) -> (usize, Option<Instant>, bool) {
+        let mut waiting = 0usize;
+        let mut oldest: Option<Instant> = None;
+        let mut urgent = false;
+        for lane in self.lanes.values() {
+            if let Some(front) = lane.reads.front() {
+                waiting += lane.reads.len();
+                oldest = Some(oldest.map_or(front.3, |at| at.min(front.3)));
+                urgent |= lane.class >= 2;
+            }
+        }
+        (waiting, oldest, urgent)
+    }
+
+    /// Publishes queue pressure to the GPU list scheduler while the scheduler
+    /// lock is held. Never acquires another lock or initializes the device.
+    fn publish_pressure(&self) -> (usize, bool) {
+        let (waiting, oldest, urgent) = self.pressure_snapshot();
+        let enabled = larp_gpu::list::update_dstorage_pressure(waiting, oldest, urgent);
+        (waiting, enabled)
+    }
+
     /// Starts the next read of the class with the least virtual time, from
     /// its lane that has started the fewest bytes, if the staging buffer
     /// has room for it (or nothing else holds any). If the winning lane's
@@ -763,10 +867,11 @@ impl Lanes {
             .lanes
             .iter()
             .filter_map(|(&id, l)| {
-                let (seq, req, _, _) = l.reads.front()?;
+                let (seq, req, _, _, _) = l.reads.front()?;
                 Some((key(l, *seq), id, *seq, staging_bytes(req)))
             })
             .min_by_key(|&(k, _, _, _)| k)?;
+        let waiting = self.lanes.values().map(|l| l.reads.len()).sum::<usize>();
 
         let id = if fits(winner_staging) {
             if self.blocked.is_some_and(|b| b.seq == winner_seq) {
@@ -787,13 +892,14 @@ impl Lanes {
             if bypasses >= MAX_HOL_BYPASS {
                 self.starved = true;
                 stats::refused();
+                self.publish_pressure();
                 return None;
             }
             let Some(bypass_id) = self
                 .lanes
                 .iter()
                 .filter_map(|(&id, l)| {
-                    let (seq, req, _, _) = l.reads.front()?;
+                    let (seq, req, _, _, _) = l.reads.front()?;
                     fits(staging_bytes(req)).then_some((key(l, *seq), id))
                 })
                 .min_by_key(|&(k, _)| k)
@@ -801,6 +907,7 @@ impl Lanes {
             else {
                 self.starved = true;
                 stats::refused();
+                self.publish_pressure();
                 return None;
             };
             if let Some(blocked) = &mut self.blocked {
@@ -810,7 +917,7 @@ impl Lanes {
         };
         let lane = self.lanes.get_mut(&id)?;
         let class = lane.class;
-        let (seq, request, queued, into) = lane.reads.pop_front()?;
+        let (seq, request, queued, submitted_at, into) = lane.reads.pop_front()?;
         let staging = staging_bytes(&request);
         lane.running.insert(seq, request.address_destination());
         self.staged += staging;
@@ -819,6 +926,8 @@ impl Lanes {
         self.clock[class] += size * COST[class];
         self.lane_now[class] = lane.clock;
         lane.clock += size;
+        let (_, stream_yield) = self.publish_pressure();
+        let boost = ReadBoost::for_read(false, waiting, class, submitted_at.elapsed(), stream_yield);
         Some(Job {
             lane: id,
             seq,
@@ -826,6 +935,7 @@ impl Lanes {
             into,
             staging,
             queued,
+            boost,
         })
     }
 
@@ -842,6 +952,7 @@ impl Lanes {
             }
             lane.flush();
         }
+        self.publish_pressure();
     }
 
     /// Moves a queue's enqueued commands to the workers (on the title's
@@ -866,11 +977,12 @@ impl Lanes {
             lane.clock = lane.clock.max(self.lane_now[class]);
         }
         let now = Stamp::now();
+        let submitted_at = Instant::now();
         for command in std::mem::take(&mut lane.unsubmitted) {
             let seq = self.next_seq;
             self.next_seq += 1;
             match command {
-                Command::Read(request, into) => lane.reads.push_back((seq, request, now, into)),
+                Command::Read(request, into) => lane.reads.push_back((seq, request, now, submitted_at, into)),
                 Command::Status(mut status) => {
                     status.submitted = now;
                     lane.statuses.push_back((seq, status));
@@ -878,7 +990,8 @@ impl Lanes {
             }
         }
         lane.flush();
-        stats::depth(self.lanes.values().map(|l| l.reads.len()).sum());
+        let (waiting, _) = self.publish_pressure();
+        stats::depth(waiting);
     }
 }
 
@@ -965,7 +1078,7 @@ fn close_lane(id: u64) {
             }
         }
     }
-    for (_, r, _, into) in lane.reads.drain(..) {
+    for (_, r, _, _, into) in lane.reads.drain(..) {
         destinations.remove(r.address_destination());
         dropped_requests.push(r);
         if let Some(into) = into {
@@ -980,6 +1093,7 @@ fn close_lane(id: u64) {
             .unwrap_or_else(|e| e.into_inner());
     }
     lanes.lanes.remove(&id);
+    let _ = lanes.publish_pressure();
     scheduler.finished.notify_all();
     drop(lanes);
     drop(dropped_requests);

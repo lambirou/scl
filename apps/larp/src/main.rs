@@ -245,7 +245,7 @@ fn main() -> Result<()> {
     larp_tracy::wait_for_profiler();
     let cli = Cli::parse();
     larp_core::i18n::initialize(cli.lang.as_deref());
-    match cli.command {
+    let result = match cli.command {
         Command::Inspect {
             file,
             imports,
@@ -326,7 +326,9 @@ fn main() -> Result<()> {
             }
         }
         Command::Nvprofile => std::process::exit(larp_hle::nvprofile::command()),
-    }
+    };
+    larp_core::logging::shutdown();
+    result
 }
 
 fn show_config() -> Result<()> {

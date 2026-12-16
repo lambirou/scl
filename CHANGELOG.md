@@ -3,6 +3,37 @@
 Changes of this fork (`iceboerg00/larp-amd`) on top of [gamingwithhomie/larp](https://github.com/gamingwithhomie/larp).
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] – VODKA v0.7.6 P0/P1 integration (2026-12-16)
+
+### Added
+- Reproducible benchmark metrics: `results.csv` now records frames ≥ 50 ms
+  (`slow_50`), frames ≥ 100 ms (`slow_100`) and worst frame (`max_ms`);
+  `tools/benchmark_compare.py` compares median runs between two result files;
+  `docs/benchmark.md` documents the route, settings and comparison protocol.
+- Async bounded tracing logger adapted from VODKA v0.7.6: ordinary events are
+  queued to a background drainer, errors get a bounded mirror-file flush, and
+  `LARP_SYNC_LOG=1` restores synchronous writes. `LARP_LOG_FILE` mirrors
+  filtered plain-text log lines outside the source tree. Exit watchdog, normal
+  exit and crash paths drain the queue with bounded or lock-free waits.
+- Streaming-pressure shaping adapted from VODKA v0.7.6 behind opt-in
+  `LARP_THIN_STREAM_YIELD`: DirectStorage queue depth/age and queued loaded-
+  texture detiles publish pressure to the deferred-list scheduler; critical
+  pressure translates chunks inline and active list translators are capped on
+  small non-hybrid CPUs; aged DirectStorage reads may temporarily inherit
+  `ABOVE_NORMAL`. Off by default to preserve the AMD fork's current tuning.
+- Wait-donation priority inheritance for host pipeline workers: a waiting title
+  thread can raise the compiler worker owning its `Pending` to
+  `ABOVE_NORMAL` (or `NORMAL` with `LARP_PIPELINE_WAIT_PRIORITY=normal`).
+  The worker restores its own baseline after the job; the existing AMD
+  `raise_maker` path stays in place.
+
+### Fixed
+- Classifier `R32_UINT` lowering now defaults to AMD only (as in VODKA
+  v0.7.6), with explicit `LARP_CLASSIFIER_UINT` override; this keeps the AMD
+  shadow/raster fix while avoiding losing shadows on non-AMD cards such as
+  RTX 5060. The promoted-binding sun-tile guard from VODKA #2571 is not
+  applicable to this fork because it has no promoted root bindings.
+
 ## [2026.12.06-amd-4.3-test1] – 2026-12-06 (pre-release)
 
 Test build for AMD Radeon RX 6000 (RDNA 2), on top of 2026.12.05-amd-4.2. Shader recompile: yes.

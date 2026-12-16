@@ -374,23 +374,64 @@ fn lowering_of(h: u64) -> Lowering {
         ordered_views: ORDERED_VIEWS.contains(&h),
         exchanged_adds: EXCHANGED_ADDS.contains(&h),
         bounded_scalar_reads: BOUNDED_SCALAR_READS.contains(&h),
-        // The shadow and raster classifiers access packed tile flags through R32_UINT
-        // (`LARP_CLASSIFIER_UINT=0`: through the float view, as vodka's default has it for
-        // an RTX 5060 that lost most of its shadows with this on).
-        uint_buffer: (classifier_uint()
-            && matches!(h, 0x9991e29feaa26e3e | 0x67353810417f6c19 | 0x4e9b58cc637d9272))
-        .then_some((4, 480)),
+        // The shadow and raster classifiers access packed tile flags through
+        // R32_UINT on AMD by default; other vendors keep the float view.
+        // See [`classifier_uint`] for the explicit override.
+        uint_buffer: classifier_flags(h, classifier_uint()),
     }
 }
 
-/// Whether the classifiers' packed tile flags are typed R32_UINT: on unless
-/// `LARP_CLASSIFIER_UINT=0`, see [`lowering_of`].
-fn classifier_uint() -> bool {
-    if cfg!(test) {
-        return true;
+/// Whether the classifiers' packed tile flags are typed R32_UINT: on AMD by
+/// default, off on other vendors, and overridable with `LARP_CLASSIFIER_UINT`
+/// (`1`/`on`/`true` or `0`/`off`/`false`). Adapted from VODKA v0.7.6:
+/// keeping R32_UINT on NVIDIA lost shadows on RTX 5060, while AMD needs it.
+pub fn classifier_uint() -> bool {
+    static ASKED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+    let asked = *ASKED.get_or_init(|| {
+        classifier_override(std::env::var("LARP_CLASSIFIER_UINT").ok().as_deref())
+    });
+    asked.unwrap_or_else(super::host_is_amd_now)
+}
+
+fn classifier_override(value: Option<&str>) -> Option<bool> {
+    match value?.trim() {
+        s if s == "1" || s.eq_ignore_ascii_case("on") || s.eq_ignore_ascii_case("true") => Some(true),
+        s if s == "0" || s.eq_ignore_ascii_case("off") || s.eq_ignore_ascii_case("false") => Some(false),
+        _ => None,
     }
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| !std::env::var("LARP_CLASSIFIER_UINT").is_ok_and(|v| v.trim() == "0"))
+}
+
+#[cfg(test)]
+fn classifier_uint_with(amd: bool, value: Option<&str>) -> bool {
+    classifier_override(value).unwrap_or(amd)
+}
+
+fn classifier_flags(hash: u64, enabled: bool) -> Option<(u8, u32)> {
+    (enabled && matches!(hash, 0x9991e29feaa26e3e | 0x67353810417f6c19 | 0x4e9b58cc637d9272))
+        .then_some((4, 480))
+}
+
+#[test]
+fn classifier_uint_defaults_to_amd_and_allows_explicit_override() {
+    for amd in [false, true] {
+        for (asked, expected) in [
+            (None, amd),
+            (Some("invalid"), amd),
+            (Some("0"), false),
+            (Some(" off "), false),
+            (Some("FALSE"), false),
+            (Some("1"), true),
+            (Some(" On "), true),
+            (Some("true"), true),
+        ] {
+            assert_eq!(classifier_uint_with(amd, asked), expected);
+        }
+    }
+    for hash in [0x9991e29feaa26e3e, 0x67353810417f6c19, 0x4e9b58cc637d9272] {
+        assert_eq!(classifier_flags(hash, true), Some((4, 480)));
+        assert_eq!(classifier_flags(hash, false), None);
+    }
+    assert_eq!(classifier_flags(0x9991e29feaa26e3f, true), None);
 }
 
 thread_local! {

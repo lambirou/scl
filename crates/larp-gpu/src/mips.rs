@@ -2554,7 +2554,14 @@ pub fn hand_out_loaded(l: &Loaded) -> u64 {
         if let Some(snapshot) = Snapshot::reserve(bytes) {
             let landing = Arc::new(Landing::default());
             loading.landing = Some(landing.clone());
-            job = Some(LoadedDetile { texture, shape: shape.clone(), hosted: hosted.clone(), snapshot, landing });
+            job = Some(LoadedDetile {
+                texture,
+                shape: shape.clone(),
+                hosted: hosted.clone(),
+                snapshot,
+                landing,
+                queued: None,
+            });
         } else {
             add(FALLBACK, 1);
             (upload, loading.unsent) = loaded_detile(texture, shape, hosted, bytes);
@@ -2645,9 +2652,11 @@ struct LoadedDetile {
     hosted: Arc<Hosted>,
     snapshot: Snapshot,
     landing: Arc<Landing>,
+    /// Counts this job in the GPU streaming-pressure signal while queued.
+    queued: Option<crate::list::DetileQueued>,
 }
 
-fn send_loaded_detile(handle: u64, job: LoadedDetile) -> Result<(), LoadedDetile> {
+fn send_loaded_detile(handle: u64, mut job: LoadedDetile) -> Result<(), LoadedDetile> {
     static WORKER: OnceLock<Option<mpsc::Sender<(u64, LoadedDetile)>>> = OnceLock::new();
     let sender = WORKER.get_or_init(|| {
         let (send, receive) = mpsc::channel();
@@ -2666,6 +2675,7 @@ fn send_loaded_detile(handle: u64, job: LoadedDetile) -> Result<(), LoadedDetile
             }
         }
     });
+    job.queued = Some(crate::list::DetileQueued::new());
     match sender {
         Some(sender) => sender.send((handle, job)).map_err(|mpsc::SendError((_, job))| job),
         None => Err(job),
