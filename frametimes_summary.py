@@ -1,4 +1,4 @@
-"""Summarize a RUST_FRAME_TIMES CSV (seconds,ms) from a larp run.
+"""Summarize a RUST_FRAME_TIMES CSV (seconds,ms) from a scl run.
 
 usage: python frametimes_summary.py frame-times.csv [--skip SECONDS]
 

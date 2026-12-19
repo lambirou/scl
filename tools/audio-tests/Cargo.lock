@@ -3,15 +3,15 @@
 version = 4
 
 [[package]]
-name = "larp-audio-tests"
+name = "scl-audio-tests"
 version = "0.0.0"
 dependencies = [
- "larp-formats",
+ "scl-formats",
  "tracing",
 ]
 
 [[package]]
-name = "larp-formats"
+name = "scl-formats"
 version = "0.1.0"
 
 [[package]]

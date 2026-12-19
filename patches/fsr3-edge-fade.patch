@@ -1,5 +1,5 @@
-LARP: the screen-edge fade of FSR 3.1's interpolation pass (crates/larp-gpu/src/fgcar,
-LARP_FG_EDGE_FIX). LARP_NO_EDGE_FADE builds the pass without the fade. Applied after
+SCL: the screen-edge fade of FSR 3.1's interpolation pass (crates/scl-gpu/src/fgcar,
+SCL_FG_EDGE_FIX). SCL_NO_EDGE_FADE builds the pass without the fade. Applied after
 fsr3-car-disocclusion.patch by tools/vendor-ffx-fg-sources.ps1 to FidelityFX SDK v2.4.0.
 
 diff --git a/Kits/FidelityFX/framegeneration/fsr3/include/gpu/frameinterpolation/ffx_frameinterpolation.h b/Kits/FidelityFX/framegeneration/fsr3/include/gpu/frameinterpolation/ffx_frameinterpolation.h
@@ -12,14 +12,14 @@ index 53b649d..58db266 100644
  
 +FfxFloat32 ComputeGenerationEdgeFade(FfxFloat32x2 fRectMarginPx, FfxFloat32x2 fOffsetPx)
 +{
-+#if defined(LARP_NO_EDGE_FADE) && LARP_NO_EDGE_FADE
-+    // LARP: built without the fade (LARP_FG_EDGE_FIX off): AMD's pass as it was.
++#if defined(SCL_NO_EDGE_FADE) && SCL_NO_EDGE_FADE
++    // SCL: built without the fade (SCL_FG_EDGE_FIX off): AMD's pass as it was.
 +    return 0.0f;
 +#endif
 +    // The nearer of the two opposite warps is |offset| closer to either edge.
 +    // The feather is twice the displacement, at most 128 display pixels: the real
 +    // frame and the generated one are apart by the motion, and a short ramp
-+    // between them shows as a translucent line at speed (LARP). Nearly still,
++    // between them shows as a translucent line at speed (SCL). Nearly still,
 +    // it is as narrow, so a static border is unchanged.
 +    const FfxFloat32x2 fMotionPx = abs(fOffsetPx);
 +    const FfxFloat32x2 fWarpMarginPx = fRectMarginPx - fMotionPx;

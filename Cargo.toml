@@ -11,19 +11,19 @@ publish = false
 
 [workspace.dependencies]
 # Internal crates
-larp-core = { path = "crates/larp-core" }
-larp-pe = { path = "crates/larp-pe" }
-larp-loader = { path = "crates/larp-loader" }
-larp-hle = { path = "crates/larp-hle" }
-larp-gpu = { path = "crates/larp-gpu" }
-larp-shader = { path = "crates/larp-shader" }
-larp-formats = { path = "crates/larp-formats" }
-larp-pipeline = { path = "crates/larp-pipeline" }
-larp-game = { path = "crates/larp-game" }
-larp-tracy = { path = "crates/larp-tracy" }
-larp-ultrawide = { path = "crates/larp-ultrawide" }
-larp-deflate = { path = "crates/larp-deflate" }
-larp-opus = { path = "crates/larp-opus" }
+scl-core = { path = "crates/scl-core" }
+scl-pe = { path = "crates/scl-pe" }
+scl-loader = { path = "crates/scl-loader" }
+scl-hle = { path = "crates/scl-hle" }
+scl-gpu = { path = "crates/scl-gpu" }
+scl-shader = { path = "crates/scl-shader" }
+scl-formats = { path = "crates/scl-formats" }
+scl-pipeline = { path = "crates/scl-pipeline" }
+scl-game = { path = "crates/scl-game" }
+scl-tracy = { path = "crates/scl-tracy" }
+scl-ultrawide = { path = "crates/scl-ultrawide" }
+scl-deflate = { path = "crates/scl-deflate" }
+scl-opus = { path = "crates/scl-opus" }
 
 # External crates
 anyhow = "1.0.104"
@@ -44,7 +44,7 @@ zlib-rs = { version = "0.6.8", default-features = false, features = ["std"] }
 walkdir = "2.5.1"
 # Opus decoding for the console's audio decoder (BSD-3-Clause, pure Rust).
 opus-pure = "0.2.4"
-# The `larp` binary's global allocator (MIT; Microsoft's mimalloc, built
+# The `scl` binary's global allocator (MIT; Microsoft's mimalloc, built
 # from C++ source with the host compiler, no malloc override).
 mimalloc = { version = "0.1.52", default-features = false }
 
@@ -71,17 +71,17 @@ opt-level = 2
 
 [profile.release]
 debug = "line-tables-only"
-# Whole-program Fat LTO across crates (`larp-hle` <-> `larp-gpu` hot path).
+# Whole-program Fat LTO across crates (`scl-hle` <-> `scl-gpu` hot path).
 lto = "fat"
 
 # The development build: release code generation plus the `diagnostics`
-# feature (`cargo build --profile diag -p larp --features diagnostics`),
+# feature (`cargo build --profile diag -p scl --features diagnostics`),
 # kept in its own folder so it does not evict the plain release build.
 [profile.diag]
 inherits = "release"
 
 # The profiling build: release code generation plus the `tracy` feature
-# (`cargo build --profile tracy -p larp --features tracy`), in its own
+# (`cargo build --profile tracy -p scl --features tracy`), in its own
 # folder beside release and diag.
 [profile.tracy]
 inherits = "release"

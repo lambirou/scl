@@ -1,10 +1,10 @@
-# Samples a running larp.exe from outside: CPU per thread and the process's memory every
+# Samples a running scl.exe from outside: CPU per thread and the process's memory every
 # $Every seconds, the GPU engines' use (gpu.csv) and its GPU memory, and a map of its committed
 # memory by allocation every $MapEvery seconds. Writes into $Out: threads.csv, memory.csv, gpu.csv,
-# memmap-<seconds>.csv. Ends when larp.exe ends.
+# memmap-<seconds>.csv. Ends when scl.exe ends.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File profile_sampler.ps1 -Out <folder>
-param([string]$Out = '.', [string]$Name = 'larp', [switch]$Once, [int]$Every = 5, [int]$MapEvery = 60, [int]$WaitStart = 120)
+param([string]$Out = '.', [string]$Name = 'scl', [switch]$Once, [int]$Every = 5, [int]$MapEvery = 60, [int]$WaitStart = 120)
 $ErrorActionPreference = 'Stop'
 
 Add-Type -TypeDefinition @'
@@ -12,7 +12,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
-public static class LarpProbe {
+public static class SclProbe {
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern IntPtr OpenThread(uint access, bool inherit, uint id);
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -167,8 +167,8 @@ while (-not $proc.HasExited) {
         try { $cpu = $th.TotalProcessorTime.TotalMilliseconds } catch { continue }
         $id = $th.Id
         if (-not $names.ContainsKey($id)) {
-            $names[$id] = ([LarpProbe]::Name($id) -replace '[,"\r\n]', ' ')
-            $starts[$id] = '0x{0:x}' -f [LarpProbe]::Start($id)
+            $names[$id] = ([SclProbe]::Name($id) -replace '[,"\r\n]', ' ')
+            $starts[$id] = '0x{0:x}' -f [SclProbe]::Start($id)
         }
         $before = if ($last.ContainsKey($id)) { $last[$id] } else { $cpu }
         $last[$id] = $cpu
@@ -182,7 +182,7 @@ while (-not $proc.HasExited) {
     if ($gpuRows.Count) { Add-Content $gpu $gpuRows -Encoding ascii }
     if ($t -ge $nextMap) {
         $nextMap = $t + $MapEvery
-        $map = [LarpProbe]::Map($proc.Id) | Sort-Object { $_[2] } -Descending
+        $map = [SclProbe]::Map($proc.Id) | Sort-Object { $_[2] } -Descending
         $file = Join-Path $Out ("memmap-{0:0000}.csv" -f [int]$t)
         $lines = @('base,type,committed_mb,protect')
         foreach ($e in $map) {
