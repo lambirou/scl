@@ -6,7 +6,7 @@ index 27c8cb3..15f2532 100644
      {
          return r_input_distortion_field.SampleLevel(s_LinearClamp, fUv, 0);
      }
-+    // LARP: one texel of the field, unfiltered (crates/larp-gpu/src/fgcar).
++    // SCL: one texel of the field, unfiltered (crates/scl-gpu/src/fgcar).
 +    FfxFloat32x2 LoadDistortionField(FFX_PARAMETER_IN FfxInt32x2 iPxPos)
 +    {
 +        return r_input_distortion_field.Load(FfxInt32x3(iPxPos, 0));
@@ -23,14 +23,14 @@ index e32cff9..56a8c17 100644
      vfElement.fVelocity   = length(vfElement.fMotionVector);
  }
 +
-+// LARP: the player's car (crates/larp-gpu/src/fgcar). Just below the car the
++// SCL: the player's car (crates/scl-gpu/src/fgcar). Just below the car the
 +// forward-splatted field has a hole: that road was under the car in one real
 +// frame. AMD fills it from the inpainting pyramid, whose coarse levels mix in
 +// the car's own still vectors, so the road there moves too slowly in a box
 +// under the car, cut off by a line where real vectors start again. Next to the
 +// car the patched passes take instead the nearest valid vector straight below
 +// (the road coming out from under the car).
-+void LarpFillGameMvBelow(FfxFloat32x2 fUv, inout VectorFieldEntry vfElement)
++void SclFillGameMvBelow(FfxFloat32x2 fUv, inout VectorFieldEntry vfElement)
 +{
 +    if (!vfElement.bInPainted)
 +    {
@@ -70,7 +70,7 @@ index 0cecc1d..b437e64 100644
  }
  
 +#if defined(FFX_FRAMEINTERPOLATION_BIND_SRV_DISTORTION_FIELD)
-+// LARP: the player's car (crates/larp-gpu/src/fgcar). The distortion field
++// SCL: the player's car (crates/scl-gpu/src/fgcar). The distortion field
 +// carries two masks at render size, in levels of a pixel (field * max(width,
 +// height)), all under half a pixel so the passes that offset their lookups by
 +// the field move none. x is this frame's, y the previous frame's:
@@ -82,40 +82,40 @@ index 0cecc1d..b437e64 100644
 +//                   zone's weight, fading out toward its edge.
 +//   Row 0's first 16 pixels, x only: the zoom between the two real frames
 +//   (the camera's field of view changing), one bit each, highest first: 0 or
-+//   0.49. Read by LarpZoomCode, and no mark.
-+FfxFloat32 LarpFieldLevel(FfxFloat32 fField)
++//   0.49. Read by SclZoomCode, and no mark.
++FfxFloat32 SclFieldLevel(FfxFloat32 fField)
 +{
 +    return fField * FfxFloat32(ffxMax(RenderSize().x, RenderSize().y));
 +}
 +
-+static const FfxInt32 LarpZoomBits = 16;
++static const FfxInt32 SclZoomBits = 16;
 +
-+FfxBoolean LarpZoomPixel(FfxInt32x2 iPxPos)
++FfxBoolean SclZoomPixel(FfxInt32x2 iPxPos)
 +{
-+    return iPxPos.y == 0 && iPxPos.x < LarpZoomBits;
++    return iPxPos.y == 0 && iPxPos.x < SclZoomBits;
 +}
 +
 +// The field at a pixel, with the zoom's pixels read as no mark.
-+FfxFloat32x2 LarpLoadField(FfxInt32x2 iPxPos)
++FfxFloat32x2 SclLoadField(FfxInt32x2 iPxPos)
 +{
-+    return LarpZoomPixel(iPxPos) ? FfxFloat32x2(0.0f, 0.0f) : LoadDistortionField(iPxPos);
++    return SclZoomPixel(iPxPos) ? FfxFloat32x2(0.0f, 0.0f) : LoadDistortionField(iPxPos);
 +}
 +
 +// The zoom's 16 bits, as written into row 0.
-+FfxUInt32 LarpZoomCode()
++FfxUInt32 SclZoomCode()
 +{
 +    FfxUInt32 iCode = 0u;
-+    for (FfxInt32 i = 0; i < LarpZoomBits; ++i)
++    for (FfxInt32 i = 0; i < SclZoomBits; ++i)
 +    {
-+        iCode = (iCode << 1) | (LarpFieldLevel(LoadDistortionField(FfxInt32x2(i, 0)).x) > 0.25f ? 1u : 0u);
++        iCode = (iCode << 1) | (SclFieldLevel(LoadDistortionField(FfxInt32x2(i, 0)).x) > 0.25f ? 1u : 0u);
 +    }
 +    return iCode;
 +}
 +
 +// How much of the car a field value is: 1 the body, 0 to 1 the strip.
-+FfxFloat32 LarpCarness(FfxFloat32 fField)
++FfxFloat32 SclCarness(FfxFloat32 fField)
 +{
-+    const FfxFloat32 fLevel = LarpFieldLevel(fField);
++    const FfxFloat32 fLevel = SclFieldLevel(fField);
 +    if (fLevel > 0.47f)
 +    {
 +        return 1.0f;
@@ -128,9 +128,9 @@ index 0cecc1d..b437e64 100644
 +}
 +
 +// The shadow zone's weight at a pixel: 0 outside it.
-+FfxFloat32 LarpShadowZoneAt(FfxInt32x2 iPxPos)
++FfxFloat32 SclShadowZoneAt(FfxInt32x2 iPxPos)
 +{
-+    const FfxFloat32 fLevel = LarpFieldLevel(LarpLoadField(iPxPos).x);
++    const FfxFloat32 fLevel = SclFieldLevel(SclLoadField(iPxPos).x);
 +    if (fLevel > 0.435f && fLevel < 0.47f)
 +    {
 +        return 1.0f;
@@ -140,7 +140,7 @@ index 0cecc1d..b437e64 100644
 +
 +// How much of the car the bilinear footprint at fUv touches (the most of its
 +// taps): iChannel 0 in the current frame, 1 in the previous one.
-+FfxFloat32 LarpCarAt(FfxFloat32x2 fUv, FfxUInt32 iChannel)
++FfxFloat32 SclCarAt(FfxFloat32x2 fUv, FfxUInt32 iChannel)
 +{
 +    const BilinearSamplingData data = GetBilinearSamplingData(fUv, RenderSize());
 +    FfxFloat32 fCar = 0.0f;
@@ -150,18 +150,18 @@ index 0cecc1d..b437e64 100644
 +        const FfxInt32x2 iTap = data.iBasePos + data.iOffsets[i];
 +        if (data.fWeights[i] > fReconstructedDepthBilinearWeightThreshold && IsOnScreen(iTap, RenderSize()))
 +        {
-+            const FfxFloat32x2 fField = LarpLoadField(iTap);
-+            fCar = ffxMax(fCar, LarpCarness(iChannel == 0 ? fField.x : fField.y));
++            const FfxFloat32x2 fField = SclLoadField(iTap);
++            fCar = ffxMax(fCar, SclCarness(iChannel == 0 ? fField.x : fField.y));
 +        }
 +    }
 +    return fCar;
 +}
 +#endif
 +
-+// LARP: the mask as our interpolation pass reads it (patches/fsr3-car-shadow.patch):
++// SCL: the mask as our interpolation pass reads it (patches/fsr3-car-shadow.patch):
 +// each channel n / 255, n = 16 * validity (0 to 15) + the zone's weight (1 to
 +// 14; 0 or 15 none). AMD's 0 and 1 read the same either way.
-+FfxFloat32 LarpMaskValue(FfxFloat32 fValid, FfxFloat32 fZone)
++FfxFloat32 SclMaskValue(FfxFloat32 fValid, FfxFloat32 fZone)
 +{
 +    const FfxFloat32 fZoneSteps = fZone > 0.0f ? clamp(round(fZone * 14.0f), 1.0f, 14.0f) : (fValid >= 1.0f ? 15.0f : 0.0f);
 +    return (16.0f * round(ffxSaturate(fValid) * 15.0f) + fZoneSteps) / 255.0f;
@@ -174,10 +174,10 @@ index 0cecc1d..b437e64 100644
      VectorFieldEntry gameMv;
      LoadInpaintedGameFieldMv(fDepthUv, gameMv);
 +#if defined(FFX_FRAMEINTERPOLATION_BIND_SRV_DISTORTION_FIELD)
-+    // LARP: next to the car, the road's own vector where AMD's field has a hole.
-+    if (all(GetDistortionFieldSize() == RenderSize()) && LarpShadowZoneAt(iPxPos) > 0.0f)
++    // SCL: next to the car, the road's own vector where AMD's field has a hole.
++    if (all(GetDistortionFieldSize() == RenderSize()) && SclShadowZoneAt(iPxPos) > 0.0f)
 +    {
-+        LarpFillGameMvBelow(fDepthUv, gameMv);
++        SclFillGameMvBelow(fDepthUv, gameMv);
 +    }
 +#endif
  
@@ -189,7 +189,7 @@ index 0cecc1d..b437e64 100644
  
 +    FfxFloat32 fZone = 0.0f;
 +#if defined(FFX_FRAMEINTERPOLATION_BIND_SRV_DISTORTION_FIELD)
-+    // LARP: where only one real frame's lookup lands on the car, this pixel
++    // SCL: where only one real frame's lookup lands on the car, this pixel
 +    // is the road the car hid in that frame, so it takes its colour from the
 +    // other frame alone: as much so as the lookup lands on the car (the strip
 +    // under it fades), so the change to both frames leaves no line. The
@@ -199,8 +199,8 @@ index 0cecc1d..b437e64 100644
 +    // is interpolated as AMD's pass does it.
 +    if (all(GetDistortionFieldSize() == RenderSize()))
 +    {
-+        const FfxFloat32 fPreviousCar = gameMv.bPosOutside ? 0.0f : LarpCarAt(fDepthUv + gameMv.fMotionVector, 1);
-+        const FfxFloat32 fCurrentCar  = gameMv.bNegOutside ? 0.0f : LarpCarAt(fDepthUv - gameMv.fMotionVector, 0);
++        const FfxFloat32 fPreviousCar = gameMv.bPosOutside ? 0.0f : SclCarAt(fDepthUv + gameMv.fMotionVector, 1);
++        const FfxFloat32 fCurrentCar  = gameMv.bNegOutside ? 0.0f : SclCarAt(fDepthUv - gameMv.fMotionVector, 0);
 +        const FfxFloat32 fOnlyPrevious = fPreviousCar * (1.0f - fCurrentCar);
 +        const FfxFloat32 fOnlyCurrent  = fCurrentCar * (1.0f - fPreviousCar);
 +        fDisocclusionMask = ffxLerp(fDisocclusionMask, FfxFloat32x2(0.0f, 1.0f), fOnlyPrevious);
@@ -208,17 +208,17 @@ index 0cecc1d..b437e64 100644
 +        // Next to the car, where its shadow can fall, also where the car hid
 +        // the road in one frame: the interpolation pass (ours, which reads the
 +        // mark) keeps the shadow where it is on screen.
-+        fZone = LarpShadowZoneAt(iPxPos);
++        fZone = SclShadowZoneAt(iPxPos);
 +    }
 +#endif
-+    fDisocclusionMask = FfxFloat32x2(LarpMaskValue(fDisocclusionMask.x, fZone), LarpMaskValue(fDisocclusionMask.y, fZone));
++    fDisocclusionMask = FfxFloat32x2(SclMaskValue(fDisocclusionMask.x, fZone), SclMaskValue(fDisocclusionMask.y, fZone));
 +#if defined(FFX_FRAMEINTERPOLATION_BIND_SRV_DISTORTION_FIELD)
-+    // LARP: the mask's first pixel carries the zoom on, high byte and low, for
++    // SCL: the mask's first pixel carries the zoom on, high byte and low, for
 +    // the interpolation pass (which reads no field). 0 and 0xffff are never
 +    // written: they are AMD's 0 and 1, for no zoom known.
 +    if (all(iPxPos == FfxInt32x2(0, 0)) && all(GetDistortionFieldSize() == RenderSize()))
 +    {
-+        const FfxUInt32 iCode = clamp(LarpZoomCode(), 1u, 0xfffeu);
++        const FfxUInt32 iCode = clamp(SclZoomCode(), 1u, 0xfffeu);
 +        fDisocclusionMask = FfxFloat32x2(FfxFloat32(iCode >> 8), FfxFloat32(iCode & 0xffu)) / 255.0f;
 +    }
 +#endif

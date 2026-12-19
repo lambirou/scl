@@ -1,0 +1,41 @@
+SCL (Scarlett Compatibility Layer)
+================================
+
+SCL is released under the terms of the GNU General Public License version 3
+or later (GPL-3.0-or-later). See LICENSE for the full text.
+
+Third-party components keep their own licenses. Their notices stay in place
+in the tree, notably:
+
+- Direct3D 12 Memory Allocator (crates/scl-gpu/d3d12ma/LICENSE.txt and
+  NOTICES.txt), AMD and Microsoft, MIT.
+- AMD FidelityFX frame generation sources under crates/scl-gpu/ffx/,
+  MIT (see the headers in those files).
+- NVIDIA NIS sources under crates/scl-gpu/src/nis/, NVIDIA, MIT
+  (see LICENSE.txt there).
+- libopus under third-party/, Xiph.Org, BSD-3-Clause (see AUTHORS there).
+- The AMD texture code in crates/scl-formats/src/texture.rs and the Valve
+  opcode tables in crates/scl-shader/src/gfx10/opcodes.rs keep their SPDX
+  identifiers and copyright notices in the files themselves.
+
+Ported and adapted code
+-----------------------
+
+Several parts of this tree were ported or adapted from other GPL-3.0 or
+GPL-3.0-or-later projects and community builds. The code comments name the
+immediate source where it matters. Keeping the original project names out
+of those comments is a rebranding choice of this fork. It does not change
+the license terms above, and it does not remove the obligation to state
+that this work is a modification of the Program and to give a relevant
+date, as GPL section 5 requires.
+
+This tree is a modified version, rebranded to SCL on 2026-12-19. The Git
+history of the repository records the changes that led here.
+
+Compatibility shims
+-------------------
+
+For old scripts and launchers, the SCL_ environment variables below still
+read their former LARP_ spelling as a fallback (the SCL_ name wins when
+both are set). The settings export format is now scl-settings; files
+exported under the former header still import.

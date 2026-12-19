@@ -1,4 +1,4 @@
-# Benchmark reproductible (larp-amd)
+# Benchmark reproductible (SCL)
 
 Le benchmark intégré joue une route de caméra enregistrée et mesure les images
 présentées par le titre. Il vise à comparer deux builds sur la même machine,
@@ -7,7 +7,7 @@ avec les mêmes réglages, sans dépendre d'une session de jeu manuelle.
 ## Préparer une route
 
 1. Placer les routes dans le dossier de données du titre (`benchmark\route-N.txt`)
-   ou dans le dossier `benchmark\` livré à côté de `larp.exe`.
+   ou dans le dossier `benchmark\` livré à côté de `scl.exe`.
 2. Fixer l'heure et la météo dans `benchmark\plan.txt` (par défaut : midi et
    `am_sunny`). Un fichier typique :
 
@@ -16,15 +16,15 @@ avec les mêmes réglages, sans dépendre d'une session de jeu manuelle.
    clock 12 0
    ```
 
-3. Vérifier que `settings.ini` et les variables `LARP_*` sont identiques entre
+3. Vérifier que `settings.ini` et les variables `SCL_*` sont identiques entre
    les deux sessions. Laisser la génération d'images désactivée pour comparer
    les images du titre.
 
 ## Lancer une mesure
 
 - Manuellement : `F10` → onglet Benchmark → lancer la route souhaitée.
-- En série : définir `LARP_BENCH_RUNS=3` (ou plus) et éventuellement
-  `LARP_BENCH_ROUTE=1` pour n'exécuter qu'une route.
+- En série : définir `SCL_BENCH_RUNS=3` (ou plus) et éventuellement
+  `SCL_BENCH_ROUTE=1` pour n'exécuter qu'une route.
 
 Chaque passage ajoute une ligne à `benchmark\results.csv`, écrit
 `benchmark\last.txt`, une courbe par seconde dans `benchmark\curves\` et une
@@ -34,7 +34,7 @@ copie des réglages dans `benchmark\settings\`.
 
 `results.csv` contient les colonnes historiques (`average_fps`, `low_1_fps`,
 `low_01_fps`, `median_ms`, `p99_ms`, `route`) et, depuis l'intégration des
-métriques VODKA, `slow_50` (images ≥ 50 ms), `slow_100` (images ≥ 100 ms) et
+métriques SCL, `slow_50` (images ≥ 50 ms), `slow_100` (images ≥ 100 ms) et
 `max_ms` (image la plus longue). Les fichiers plus anciens restent lisibles :
 les nouvelles colonnes y sont simplement vides.
 

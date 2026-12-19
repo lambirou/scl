@@ -1,4 +1,4 @@
-"""Compare two larp-amd benchmark/results.csv files.
+"""Compare two SCL benchmark/results.csv files.
 
 On each side, rows for the same route are reduced by the median of the last
 --runs rows (default 3). Missing columns from older result files are skipped.

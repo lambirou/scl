@@ -2,7 +2,7 @@
 // Leave their arguments unused in the normal shader so DXC can drop them too.
 void rt_count(uint i, bool lanes)
 {
-#ifdef LARP_RT_POSITION_COUNTERS
+#ifdef SCL_RT_POSITION_COUNTERS
     uint n = WaveActiveCountBits(lanes);
     if (WaveIsFirstLane() && n != 0u)
     {

@@ -2,16 +2,16 @@
 
 ## Project Structure
 
-SCL is a Rust 2024 workspace. The executable still uses the Cargo package name `larp`. Start in `apps/larp/src/main.rs` for CLI changes. Keep subsystem logic in the corresponding crate under `crates/`, such as `larp-gpu` for graphics, `larp-shader` for shader translation, or `larp-formats` for binary formats.
+SCL is a Rust 2024 workspace. The executable still uses the Cargo package name `scl`. Start in `apps/scl/src/main.rs` for CLI changes. Keep subsystem logic in the corresponding crate under `crates/`, such as `scl-gpu` for graphics, `scl-shader` for shader translation, or `scl-formats` for binary formats.
 
-Replacement shaders live in `shaders/replace/`. Check `locales/` for runtime translations and `launcher/src/locales/` for launcher translations. Document changes to `LARP_*` switches in [the environment variable reference](docs/environment-variables.md).
+Replacement shaders live in `shaders/replace/`. Check `locales/` for runtime translations and `launcher/src/locales/` for launcher translations. Document changes to `SCL_*` switches in [the environment variable reference](docs/environment-variables.md).
 
 ## Build and Run Locally
 
 Use Windows 10 or 11 x64 with Visual Studio 2022 C++ Build Tools and a Windows SDK containing `dxc.exe`. Use the Rust toolchain pinned in `rust-toolchain.toml`. Run commands from the workspace root.
 
 - `cargo check --workspace` checks all packages during development.
-- `cargo build --release -p larp` builds `target\release\larp.exe`.
+- `cargo build --release -p scl` builds `target\release\scl.exe`.
 
 For a smoke test, copy the executable into `bin\` in a fresh, complete release package. Open `launcher.cmd`, select your local game folder, and choose **Start game**. The executable requires the package’s DLLs and replacement shaders. Keep game files and proprietary SDK binaries out of Git.
 
@@ -25,7 +25,7 @@ Run `cargo fmt --all --check` to verify formatting and `cargo clippy --workspace
 
 Use Rust’s built-in `#[test]` harness. Keep unit tests beside the implementation and public API tests in each crate’s `tests/` directory. Name tests after the expected behavior, such as `volume_depth_pitch_must_cover_the_last_active_row`.
 
-Run `cargo test -p larp-formats --test volume_depth_pitch` for that integration test or `cargo test --workspace` for the full suite. Add a regression test for reproducible bugs.
+Run `cargo test -p scl-formats --test volume_depth_pitch` for that integration test or `cargo test --workspace` for the full suite. Add a regression test for reproducible bugs.
 
 ## Commits and Pull Requests
 
