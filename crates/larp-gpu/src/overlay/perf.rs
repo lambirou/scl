@@ -65,7 +65,12 @@ fn toggles() -> u32 {
     if t != UNREAD {
         return t;
     }
-    let start = match std::env::var("LARP_PERF_OVERLAY").unwrap_or_default().trim().to_ascii_lowercase().as_str() {
+    let start = match std::env::var("LARP_PERF_OVERLAY")
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
         "" | "0" | "off" => Size::Off,
         "mini" | "small" => Size::Small,
         _ => Size::Medium,
@@ -95,7 +100,11 @@ pub fn key(held: bool) {
 fn poll_key() {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     static LAST: AtomicU64 = AtomicU64::new(0);
-    let now = START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64 + 1;
+    let now = START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_millis() as u64
+        + 1;
     let last = LAST.load(Ordering::Relaxed);
     if last != 0 && now - last < POLL_EVERY_MS {
         return;
@@ -107,13 +116,20 @@ fn poll_key() {
     // SAFETY: plain queries of the foreground window and the key's state.
     let ours = unsafe {
         let window = GetForegroundWindow();
-        !window.is_invalid() && GetWindowThreadProcessId(window, Some(&mut pid)) != 0 && pid == std::process::id()
+        !window.is_invalid()
+            && GetWindowThreadProcessId(window, Some(&mut pid)) != 0
+            && pid == std::process::id()
     };
     if ours {
         // With Ctrl the key is another's (`crate::fgrecord` records frames at Ctrl+F9): not a press
         // for the panel.
         // SAFETY: as above.
-        let (f9, ctrl) = unsafe { (GetAsyncKeyState(0x78) as u16 & 0x8000 != 0, GetAsyncKeyState(0x11) as u16 & 0x8000 != 0) };
+        let (f9, ctrl) = unsafe {
+            (
+                GetAsyncKeyState(0x78) as u16 & 0x8000 != 0,
+                GetAsyncKeyState(0x11) as u16 & 0x8000 != 0,
+            )
+        };
         key(f9 && !ctrl);
     }
 }
@@ -230,7 +246,11 @@ pub(super) fn frame_lows(times: impl ExactSizeIterator<Item = f32>) -> Option<[f
     samples.select_nth_unstable_by(one - 1, descending);
     let tail = &mut samples[..one];
     tail.sort_unstable_by(descending);
-    Some([tail.iter().sum::<f32>() / one as f32, tail[..tenth].iter().sum::<f32>() / tenth as f32, tail[0]])
+    Some([
+        tail.iter().sum::<f32>() / one as f32,
+        tail[..tenth].iter().sum::<f32>() / tenth as f32,
+        tail[0],
+    ])
 }
 
 #[cfg(test)]
@@ -245,7 +265,10 @@ fn frame_lows_match_the_sorted_tail_across_cutoffs_and_ties() {
         }
         times.sort_by(|a, b| b.total_cmp(a));
         let mean = |k: usize| times[..k].iter().sum::<f32>() / k as f32;
-        assert_eq!(got, Some([mean(n.div_ceil(100)), mean(n.div_ceil(1000)), times[0]]));
+        assert_eq!(
+            got,
+            Some([mean(n.div_ceil(100)), mean(n.div_ceil(1000)), times[0]])
+        );
     }
 }
 
@@ -255,8 +278,8 @@ mod sampler {
     use std::time::{Duration, Instant};
 
     use super::super::{Band, Panel, Row, Span, Tone};
-    use crate::hostmem::{Place, Pool};
     use super::{BUSY, COPIED, Ordering, PRESENTS, Size, TOGGLES, toggles};
+    use crate::hostmem::{Place, Pool};
 
     /// The panel's width in characters, enough for "resolution" and a
     /// render and output size of 4K. The graph has a bar for each three
@@ -373,11 +396,14 @@ mod sampler {
             }
         }
         s.last = now;
-        if s.refreshed.is_some_and(|at| now.duration_since(at) < REFRESH) {
+        if s.refreshed
+            .is_some_and(|at| now.duration_since(at) < REFRESH)
+        {
             return;
         }
         s.refreshed = Some(now);
-        s.presents.push_back((now, PRESENTS.load(Ordering::Relaxed)));
+        s.presents
+            .push_back((now, PRESENTS.load(Ordering::Relaxed)));
         if s.presents.len() > PRESENT_SAMPLES {
             s.presents.pop_front();
         }
@@ -396,7 +422,11 @@ mod sampler {
     /// A span that ends at the panel's right edge.
     fn right(text: impl Into<String>, tone: Tone) -> Span {
         let text = text.into();
-        span(COLUMNS.saturating_sub(larp_core::i18n::display_width(&text) as u16), text, tone)
+        span(
+            COLUMNS.saturating_sub(larp_core::i18n::display_width(&text) as u16),
+            text,
+            tone,
+        )
     }
 
     /// `text` cut to `width` columns.
@@ -431,7 +461,12 @@ mod sampler {
     fn device(name: &str, value: String) -> Row {
         let room = usize::from(COLUMNS).saturating_sub(larp_core::i18n::display_width(&value) + 1);
         let name = match name.split_once(' ') {
-            Some((maker, rest)) if larp_core::i18n::display_width(name) > room && matches!(maker, "AMD" | "Intel" | "NVIDIA") => rest,
+            Some((maker, rest))
+                if larp_core::i18n::display_width(name) > room
+                    && matches!(maker, "AMD" | "Intel" | "NVIDIA") =>
+            {
+                rest
+            }
             _ => name,
         };
         pair(name, Tone::Text, value, Tone::Value)
@@ -441,16 +476,24 @@ mod sampler {
     /// without the trademark marks, the clock, the core count, the
     /// generation, the integrated graphics and words that say nothing.
     fn bare(name: &str) -> String {
-        let name = name.replace("(R)", "").replace("(TM)", "").replace("(tm)", "");
-        let name = [" @", " w/", " with "].iter().fold(name.as_str(), |n, &cut| n.split(cut).next().unwrap_or(n));
+        let name = name
+            .replace("(R)", "")
+            .replace("(TM)", "")
+            .replace("(tm)", "");
+        let name = [" @", " w/", " with "]
+            .iter()
+            .fold(name.as_str(), |n, &cut| n.split(cut).next().unwrap_or(n));
         // "13th" of "13th Gen Intel Core i7-13700K".
         let ordinal = |w: &str| {
-            ["st", "nd", "rd", "th"]
-                .iter()
-                .any(|s| w.strip_suffix(s).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())))
+            ["st", "nd", "rd", "th"].iter().any(|s| {
+                w.strip_suffix(s)
+                    .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            })
         };
         name.split_whitespace()
-            .filter(|w| !w.ends_with("-Core") && !matches!(*w, "Processor" | "CPU" | "Gen") && !ordinal(w))
+            .filter(|w| {
+                !w.ends_with("-Core") && !matches!(*w, "Processor" | "CPU" | "Gen") && !ordinal(w)
+            })
             .collect::<Vec<_>>()
             .join(" ")
     }
@@ -471,12 +514,18 @@ mod sampler {
             let raw: Vec<u8> = (0x8000_0002u32..=0x8000_0004)
                 .flat_map(|leaf| {
                     let r = cpuid(leaf);
-                    [r.eax, r.ebx, r.ecx, r.edx].into_iter().flat_map(u32::to_le_bytes)
+                    [r.eax, r.ebx, r.ecx, r.edx]
+                        .into_iter()
+                        .flat_map(u32::to_le_bytes)
                 })
                 .take_while(|&b| b != 0)
                 .collect();
             let name = bare(&String::from_utf8_lossy(&raw));
-            if name.is_empty() { "CPU".to_owned() } else { name }
+            if name.is_empty() {
+                "CPU".to_owned()
+            } else {
+                name
+            }
         })
     }
 
@@ -488,8 +537,17 @@ mod sampler {
             return Some(name);
         }
         let name = bare(&crate::host::host()?.adapter_name());
-        let name = name.strip_prefix("AMD ").or_else(|| name.strip_prefix("NVIDIA ")).unwrap_or(&name);
-        Some(NAME.get_or_init(|| if name.is_empty() { "GPU".to_owned() } else { name.to_owned() }))
+        let name = name
+            .strip_prefix("AMD ")
+            .or_else(|| name.strip_prefix("NVIDIA "))
+            .unwrap_or(&name);
+        Some(NAME.get_or_init(|| {
+            if name.is_empty() {
+                "GPU".to_owned()
+            } else {
+                name.to_owned()
+            }
+        }))
     }
 
     /// The PC's memory: the share in use (percent, as the system gives it),
@@ -510,10 +568,22 @@ mod sampler {
         let installed = *INSTALLED.get_or_init(|| {
             let mut kb = 0u64;
             // SAFETY: a valid out pointer.
-            if unsafe { GetPhysicallyInstalledSystemMemory(&mut kb) } != 0 { kb << 10 } else { 0 }
+            if unsafe { GetPhysicallyInstalledSystemMemory(&mut kb) } != 0 {
+                kb << 10
+            } else {
+                0
+            }
         });
-        let installed = if installed > 0 { installed } else { m.ullTotalPhys };
-        Some((m.dwMemoryLoad, m.ullTotalPhys.saturating_sub(m.ullAvailPhys), installed))
+        let installed = if installed > 0 {
+            installed
+        } else {
+            m.ullTotalPhys
+        };
+        Some((
+            m.dwMemoryLoad,
+            m.ullTotalPhys.saturating_sub(m.ullAvailPhys),
+            installed,
+        ))
     }
 
     /// The time since the process started, as h:mm:ss.
@@ -524,13 +594,27 @@ mod sampler {
         let ticks = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
         static STARTED: OnceLock<Option<u64>> = OnceLock::new();
         let started = (*STARTED.get_or_init(|| {
-            let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+            let zero = FILETIME {
+                dwLowDateTime: 0,
+                dwHighDateTime: 0,
+            };
             let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
             // SAFETY: our own process and four valid out pointers.
-            let ok = unsafe { GetProcessTimes(GetCurrentProcess(), &mut created, &mut exited, &mut kernel, &mut user) } != 0;
+            let ok = unsafe {
+                GetProcessTimes(
+                    GetCurrentProcess(),
+                    &mut created,
+                    &mut exited,
+                    &mut kernel,
+                    &mut user,
+                )
+            } != 0;
             ok.then(|| ticks(created))
         }))?;
-        let mut now = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let mut now = FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        };
         // SAFETY: a valid out pointer.
         unsafe { GetSystemTimePreciseAsFileTime(&mut now) };
         let s = ticks(now).saturating_sub(started) / 10_000_000;
@@ -540,8 +624,14 @@ mod sampler {
     /// FSR with the version AMD's runtime names, after its major version:
     /// "FSR 4 (4.0.2)".
     fn fsr(version: Option<String>) -> String {
-        let Some(v) = version else { return "FSR".to_owned() };
-        match v.split('.').next().filter(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_digit())) {
+        let Some(v) = version else {
+            return "FSR".to_owned();
+        };
+        match v
+            .split('.')
+            .next()
+            .filter(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_digit()))
+        {
             Some(major) => format!("FSR {major} ({v})"),
             None => format!("FSR ({v})"),
         }
@@ -568,14 +658,21 @@ mod sampler {
     fn mode_key(render: u32, output: u32) -> Option<&'static str> {
         let part = f64::from(render) / f64::from(output.max(1));
         let near = MODE_NEAR_PIXELS / f64::from(output.max(1));
-        MODES.iter().find(|m| (m.0 - part).abs() <= near).map(|m| m.1)
+        MODES
+            .iter()
+            .find(|m| (m.0 - part).abs() <= near)
+            .map(|m| m.1)
     }
 
     /// A frame time as the rate it makes and itself, in the columns every
     /// such row shares: "<rate> fps  <time> ms", the time with a decimal
     /// under 100 ms.
     fn rate_and_time(ms: f32) -> String {
-        let time = if ms < 99.95 { format!("{ms:.1}") } else { format!("{ms:.0}") };
+        let time = if ms < 99.95 {
+            format!("{ms:.1}")
+        } else {
+            format!("{ms:.0}")
+        };
         format!("{:>3.0} fps {time:>6} ms", 1000.0 / ms.max(0.001))
     }
 
@@ -584,7 +681,11 @@ mod sampler {
     }
 
     fn vram_rows(used: u64, target: Option<u64>, budget: u64) -> [Row; 2] {
-        let tone = if used > budget { Tone::Fixed } else { Tone::Value };
+        let tone = if used > budget {
+            Tone::Fixed
+        } else {
+            Tone::Value
+        };
         let used = gb(used);
         let usage = match target.map(gb) {
             Some(target) => {
@@ -594,13 +695,20 @@ mod sampler {
             }
             None => format!("used {used:.1} GB"),
         };
-        [line("VRAM", usage, tone), line("DXGI budget", format!("{:.1} GB", gb(budget)), Tone::Value)]
+        [
+            line("VRAM", usage, tone),
+            line("DXGI budget", format!("{:.1} GB", gb(budget)), Tone::Value),
+        ]
     }
 
     /// A size as the pools' rows give it: GB with a decimal from 1 GB on,
     /// else MB.
     fn size(bytes: u64) -> String {
-        if bytes >= 1 << 30 { format!("{:.1} GB", gb(bytes)) } else { format!("{} MB", bytes >> 20) }
+        if bytes >= 1 << 30 {
+            format!("{:.1} GB", gb(bytes))
+        } else {
+            format!("{} MB", bytes >> 20)
+        }
     }
 
     /// A pool's colour, distinct from the others' on the panel's dark
@@ -647,25 +755,43 @@ mod sampler {
     /// under it; the smaller ones, whatever they are, in one row.
     fn memory(rows: &mut Vec<Row>, budget: u64, used: u64) {
         let a = crate::hostmem::now();
-        let mut parts: Vec<(&str, u64, [u8; 3])> =
-            a.largest(Place::Card).into_iter().map(|(p, bytes)| (p.name(), bytes, colour(p))).collect();
+        let mut parts: Vec<(&str, u64, [u8; 3])> = a
+            .largest(Place::Card)
+            .into_iter()
+            .map(|(p, bytes)| (p.name(), bytes, colour(p)))
+            .collect();
         if a.free[Place::Card as usize] > 0 {
-            parts.push((larp_core::i18n::text("perf.heaps_free"), a.free[Place::Card as usize], FREE));
+            parts.push((
+                larp_core::i18n::text("perf.heaps_free"),
+                a.free[Place::Card as usize],
+                FREE,
+            ));
         }
         parts.sort_by_key(|&(_, bytes, _)| std::cmp::Reverse(bytes));
         let named = a.total(Place::Card);
         let unnamed = used.saturating_sub(named);
         let scale = budget.max(used).max(named).max(1);
-        let share = |bytes: u64| (u128::from(bytes) * u128::from(u16::MAX) / u128::from(scale)) as u16;
+        let share =
+            |bytes: u64| (u128::from(bytes) * u128::from(u16::MAX) / u128::from(scale)) as u16;
         let meter = |parts: Vec<(u16, [u8; 3])>, mark: Option<u16>, thick: u8| Row {
             band: Band::Meter { parts, mark, thick },
             spans: Vec::new(),
         };
-        let stacked = parts.iter().map(|&(_, bytes, c)| (share(bytes), c)).chain([(share(unnamed), UNNAMED)]).collect();
+        let stacked = parts
+            .iter()
+            .map(|&(_, bytes, c)| (share(bytes), c))
+            .chain([(share(unnamed), UNNAMED)])
+            .collect();
         rows.push(meter(stacked, Some(share(budget)), 4));
         if unnamed > 0 {
-            let at = parts.iter().position(|p| p.1 < unnamed).unwrap_or(parts.len());
-            parts.insert(at, (larp_core::i18n::text("perf.unnamed_vram"), unnamed, UNNAMED));
+            let at = parts
+                .iter()
+                .position(|p| p.1 < unnamed)
+                .unwrap_or(parts.len());
+            parts.insert(
+                at,
+                (larp_core::i18n::text("perf.unnamed_vram"), unnamed, UNNAMED),
+            );
         }
         let small: u64 = parts.iter().filter(|p| p.1 < ROW_LEAST).map(|p| p.1).sum();
         parts.retain(|p| p.1 >= ROW_LEAST);
@@ -675,9 +801,16 @@ mod sampler {
         for (name, bytes, c) in parts {
             // The remainder's name in the panel's dim tone: its colour is
             // dimmer, as its bar's place is.
-            let tone = if c == UNNAMED { Tone::Dim } else { Tone::Rgb(c) };
+            let tone = if c == UNNAMED {
+                Tone::Dim
+            } else {
+                Tone::Rgb(c)
+            };
             let spans = vec![span(0, name, tone), right(size(bytes), Tone::Text)];
-            rows.push(Row { band: Band::Plain, spans });
+            rows.push(Row {
+                band: Band::Plain,
+                spans,
+            });
             rows.push(meter(vec![(share(bytes), c)], None, 2));
         }
     }
@@ -696,7 +829,8 @@ mod sampler {
                     // Under AMD's swap chain only the title's own pictures
                     // are presented by the layer; the swap chain shows the
                     // generated ones besides (`crate::fsrfg::proxy`).
-                    let amd = crate::fsrfg::proxy() && crate::dlssfg::running() == Some(crate::dlssfg::Generator::Fsr);
+                    let amd = crate::fsrfg::proxy()
+                        && crate::dlssfg::running() == Some(crate::dlssfg::Generator::Fsr);
                     Some(match xess {
                         Some(shown_each) => rate * f64::from(shown_each),
                         None if amd => rate * f64::from(each + 1),
@@ -737,19 +871,38 @@ mod sampler {
             // its own memory in use; and the time since the start.
             let mut rows = Vec::new();
             let groups = crate::host::host().and_then(|h| h.video_memory_groups());
-            let [busy, copied] = [&BUSY, &COPIED].map(|v| f32::from_bits(v.load(Ordering::Relaxed)));
-            let frame_time = if n > 0 { format!("{:.1} ms", sum / n as f32) } else { "-".to_owned() };
-            rows.push(device(cpu_name(), format!("{:.1} GB  {frame_time}", gb(crate::host::private_resident()))));
+            let [busy, copied] =
+                [&BUSY, &COPIED].map(|v| f32::from_bits(v.load(Ordering::Relaxed)));
+            let frame_time = if n > 0 {
+                format!("{:.1} ms", sum / n as f32)
+            } else {
+                "-".to_owned()
+            };
+            rows.push(device(
+                cpu_name(),
+                format!(
+                    "{:.1} GB  {frame_time}",
+                    gb(crate::host::private_resident())
+                ),
+            ));
             if let Some((load, used, installed)) = ram() {
                 let total = format!("{:.0} GB RAM", gb(installed));
-                rows.push(pair(&total, Tone::Text, format!("{load}%  {:.1} GB", gb(used)), Tone::Value));
+                rows.push(pair(
+                    &total,
+                    Tone::Text,
+                    format!("{load}%  {:.1} GB", gb(used)),
+                    Tone::Value,
+                ));
             }
             if let Some(name) = gpu_name() {
                 let figures = [
                     (!busy.is_nan()).then(|| format!("{busy:.0}%")),
                     groups.map(|g| format!("{:.1} GB", gb(g[0][1]))),
                 ];
-                rows.push(device(name, figures.into_iter().flatten().collect::<Vec<_>>().join("  ")));
+                rows.push(device(
+                    name,
+                    figures.into_iter().flatten().collect::<Vec<_>>().join("  "),
+                ));
             }
             // The build the panel is drawn by, embedded by `build.rs`: a bug
             // report can name the version the player saw (issue #427).
@@ -759,12 +912,23 @@ mod sampler {
                 Tone::Dim,
             ));
             if let Some(session) = session() {
-                rows.push(line(larp_core::i18n::text("perf.session"), session, Tone::Value));
+                rows.push(line(
+                    larp_core::i18n::text("perf.session"),
+                    session,
+                    Tone::Value,
+                ));
             }
-            if let Some((label, value)) = super::TEST.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            if let Some((label, value)) = super::TEST
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone()
+            {
                 rows.push(line(&label, value, Tone::Fixed));
             }
-            rows.push(Row { band: Band::Head, spans: head });
+            rows.push(Row {
+                band: Band::Head,
+                spans: head,
+            });
             // The frames' times, a bar each, the top of the graph the
             // longest (at least 33.3 ms, a frame at 30 fps); one more than
             // half again as long as the median is a hitch.
@@ -776,7 +940,11 @@ mod sampler {
                 .times
                 .iter()
                 .map(|&ms| {
-                    let tone = if ms > 1.5 * median { Tone::Fixed } else { Tone::Value };
+                    let tone = if ms > 1.5 * median {
+                        Tone::Fixed
+                    } else {
+                        Tone::Value
+                    };
                     ((ms / top * 255.0).clamp(0.0, 255.0) as u8, tone)
                 })
                 .collect();
@@ -794,9 +962,21 @@ mod sampler {
                 slowest[..k].iter().sum::<f32>() / k as f32
             };
             if slowest.len() >= LOWS_LEAST {
-                rows.push(line(larp_core::i18n::text("perf.1pct_low"), rate_and_time(low(0.01)), Tone::Value));
-                rows.push(line(larp_core::i18n::text("perf.01pct_low"), rate_and_time(low(0.001)), Tone::Value));
-                rows.push(line(larp_core::i18n::text("perf.longest"), rate_and_time(slowest[0]), Tone::Dim));
+                rows.push(line(
+                    larp_core::i18n::text("perf.1pct_low"),
+                    rate_and_time(low(0.01)),
+                    Tone::Value,
+                ));
+                rows.push(line(
+                    larp_core::i18n::text("perf.01pct_low"),
+                    rate_and_time(low(0.001)),
+                    Tone::Value,
+                ));
+                rows.push(line(
+                    larp_core::i18n::text("perf.longest"),
+                    rate_and_time(slowest[0]),
+                    Tone::Dim,
+                ));
             } else {
                 for key in ["perf.1pct_low", "perf.01pct_low", "perf.longest"] {
                     rows.push(line(larp_core::i18n::text(key), "-", Tone::Dim));
@@ -804,7 +984,11 @@ mod sampler {
             }
             // The card's last second, from the frame line.
             if !busy.is_nan() {
-                rows.push(line("GPU", format!("{busy:.0}%  {copied:.0} MB/frame"), Tone::Value));
+                rows.push(line(
+                    "GPU",
+                    format!("{busy:.0}%  {copied:.0} MB/frame"),
+                    Tone::Value,
+                ));
             }
             // Memory: the process's private memory in the PC's physical
             // memory (`crate::host::private_resident`); the card's own memory in
@@ -812,11 +996,30 @@ mod sampler {
             // (`crate::cardmem`) and the budget, then that memory by the
             // layer's pools ([`memory`]); and the PC's memory shared with
             // the card once it is used.
-            rows.push(line("RAM", format!("{:.1} GB", gb(crate::host::private_resident())), Tone::Value));
+            rows.push(line(
+                "RAM",
+                format!("{:.1} GB", gb(crate::host::private_resident())),
+                Tone::Value,
+            ));
             if let Some(g) = groups {
-                let over = |group: [u64; 4]| if group[1] > group[0] { Tone::Fixed } else { Tone::Value };
+                let over = |group: [u64; 4]| {
+                    if group[1] > group[0] {
+                        Tone::Fixed
+                    } else {
+                        Tone::Value
+                    }
+                };
                 let target = crate::cardmem::figures().map_or(g[0][0], |f| f.target());
-                rows.push(line("VRAM", format!("{:.1} / {:.1} / {:.1} GB", gb(g[0][1]), gb(target), gb(g[0][0])), over(g[0])));
+                rows.push(line(
+                    "VRAM",
+                    format!(
+                        "{:.1} / {:.1} / {:.1} GB",
+                        gb(g[0][1]),
+                        gb(target),
+                        gb(g[0][0])
+                    ),
+                    over(g[0]),
+                ));
                 memory(&mut rows, g[0][0], g[0][1]);
                 if g[1][1] >= 1 << 29 {
                     rows.push(line(
@@ -855,7 +1058,11 @@ mod sampler {
                 crate::dlss::OWN => (named(told), Tone::Value),
                 _ => (named(told), Tone::Dim),
             };
-            rows.push(line(larp_core::i18n::text("perf.upscaler"), upscaler, upscaler_tone));
+            rows.push(line(
+                larp_core::i18n::text("perf.upscaler"),
+                upscaler,
+                upscaler_tone,
+            ));
             if upscaling && rw > 0 && ow > 0 {
                 let ratio = f64::from(ow) / f64::from(rw);
                 let mode = match mode_key(rw, ow) {
@@ -863,7 +1070,11 @@ mod sampler {
                     None => format!("{ratio:.2}x"),
                 };
                 rows.push(line(larp_core::i18n::text("perf.mode"), mode, Tone::Value));
-                rows.push(line(larp_core::i18n::text("perf.resolution"), format!("{rw}x{rh} > {ow}x{oh}"), Tone::Value));
+                rows.push(line(
+                    larp_core::i18n::text("perf.resolution"),
+                    format!("{rw}x{rh} > {ow}x{oh}"),
+                    Tone::Value,
+                ));
             }
             // Frame generation: the generator that generates now, its
             // version (FSR's as AMD's runtime named it for the context it
@@ -880,35 +1091,63 @@ mod sampler {
                     ("off (restart to switch from XeSS)".to_owned(), Tone::Dim)
                 }
                 // Named in the menu with its frame generation off.
-                _ if crate::xefg::presents() && !crate::xefg::by_variable() && crate::dlssfg::asked_count() == 0 => {
-                    (larp_core::i18n::text("menu.choice.off").to_owned(), Tone::Dim)
+                _ if crate::xefg::presents()
+                    && !crate::xefg::by_variable()
+                    && crate::dlssfg::asked_count() == 0 =>
+                {
+                    (
+                        larp_core::i18n::text("menu.choice.off").to_owned(),
+                        Tone::Dim,
+                    )
                 }
                 _ if crate::xefg::presents() => ("XeSS (waiting)".to_owned(), Tone::Dim),
-                Some(crate::dlssfg::Generator::Dlss) if each > 0 => (format!("DLSS {}x", each + 1), Tone::Rgb(GENERATED)),
-                Some(crate::dlssfg::Generator::Fsr) if each > 0 => {
-                    (format!("{} {}x", fsr(crate::dlssfg::fsr_version_made()), each + 1), Tone::Rgb(GENERATED))
+                Some(crate::dlssfg::Generator::Dlss) if each > 0 => {
+                    (format!("DLSS {}x", each + 1), Tone::Rgb(GENERATED))
                 }
-                _ => (larp_core::i18n::text("menu.choice.off").to_owned(), Tone::Dim),
+                Some(crate::dlssfg::Generator::Fsr) if each > 0 => (
+                    format!("{} {}x", fsr(crate::dlssfg::fsr_version_made()), each + 1),
+                    Tone::Rgb(GENERATED),
+                ),
+                _ => (
+                    larp_core::i18n::text("menu.choice.off").to_owned(),
+                    Tone::Dim,
+                ),
             };
             rows.push(line(larp_core::i18n::text("perf.frame_gen"), fg, fg_tone));
             // AMD Anti-Lag 2: on with the frames it paced, paused while frame generation runs.
             {
                 use crate::antilag::State;
                 match crate::antilag::status() {
-                    Some((State::On, paced)) => {
-                        rows.push(line("ANTI-LAG 2", format!("{} ({paced})", larp_core::i18n::text("menu.choice.on")), Tone::Value))
+                    Some((State::On, paced)) => rows.push(line(
+                        "ANTI-LAG 2",
+                        format!("{} ({paced})", larp_core::i18n::text("menu.choice.on")),
+                        Tone::Value,
+                    )),
+                    Some((State::Paused, _)) => {
+                        rows.push(line("ANTI-LAG 2", "paused (frame gen)", Tone::Dim))
                     }
-                    Some((State::Paused, _)) => rows.push(line("ANTI-LAG 2", "paused (frame gen)", Tone::Dim)),
-                    Some((State::Unavailable, _)) => rows.push(line("ANTI-LAG 2", "not available (driver)", Tone::Dim)),
-                    Some((State::Waiting, _)) => rows.push(line("ANTI-LAG 2", "waiting", Tone::Dim)),
-                    None => rows.push(line("ANTI-LAG 2", larp_core::i18n::text("menu.choice.off"), Tone::Dim)),
+                    Some((State::Unavailable, _)) => {
+                        rows.push(line("ANTI-LAG 2", "not available (driver)", Tone::Dim))
+                    }
+                    Some((State::Waiting, _)) => {
+                        rows.push(line("ANTI-LAG 2", "waiting", Tone::Dim))
+                    }
+                    None => rows.push(line(
+                        "ANTI-LAG 2",
+                        larp_core::i18n::text("menu.choice.off"),
+                        Tone::Dim,
+                    )),
                 }
             }
             // Host pipelines made and loaded so far; and, while any is being
             // made, those being made now and those queued behind them (the
             // queue's count holds both).
             let [made, loaded, making, waiting] = crate::pipeline::host_counts();
-            rows.push(line(larp_core::i18n::text("perf.pipelines"), format!("{}", made + loaded), Tone::Value));
+            rows.push(line(
+                larp_core::i18n::text("perf.pipelines"),
+                format!("{}", made + loaded),
+                Tone::Value,
+            ));
             if waiting > 0 {
                 let queued = waiting.saturating_sub(making);
                 rows.push(line(
@@ -917,7 +1156,10 @@ mod sampler {
                     Tone::Fixed,
                 ));
             }
-            Panel { columns: COLUMNS, rows }
+            Panel {
+                columns: COLUMNS,
+                rows,
+            }
         }
     }
 
@@ -927,10 +1169,22 @@ mod sampler {
 
         #[test]
         fn names_lose_marks_clock_cores_and_graphics() {
-            assert_eq!(bare("AMD Ryzen 5 7600 6-Core Processor          "), "AMD Ryzen 5 7600");
-            assert_eq!(bare("13th Gen Intel(R) Core(TM) i7-13700K"), "Intel Core i7-13700K");
-            assert_eq!(bare("Intel(R) Core(TM) i7-9700K CPU @ 3.60GHz"), "Intel Core i7-9700K");
-            assert_eq!(bare("AMD Ryzen 7 5700G with Radeon Graphics"), "AMD Ryzen 7 5700G");
+            assert_eq!(
+                bare("AMD Ryzen 5 7600 6-Core Processor          "),
+                "AMD Ryzen 5 7600"
+            );
+            assert_eq!(
+                bare("13th Gen Intel(R) Core(TM) i7-13700K"),
+                "Intel Core i7-13700K"
+            );
+            assert_eq!(
+                bare("Intel(R) Core(TM) i7-9700K CPU @ 3.60GHz"),
+                "Intel Core i7-9700K"
+            );
+            assert_eq!(
+                bare("AMD Ryzen 7 5700G with Radeon Graphics"),
+                "AMD Ryzen 7 5700G"
+            );
             assert_eq!(bare("AMD Radeon RX 7800 XT"), "AMD Radeon RX 7800 XT");
         }
 

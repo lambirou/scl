@@ -239,7 +239,8 @@ impl Source for Sdl {
             self.packets.gone(slot);
             return None;
         };
-        self.packets.read(slot, pad.changes, pad.down, &pad.state, pad.style);
+        self.packets
+            .read(slot, pad.changes, pad.down, &pad.state, pad.style);
         Some(pad.state)
     }
 
@@ -594,7 +595,9 @@ fn prompt_style(api: &Api, pad: Gamepad) -> larp_game::prompts::InputStyle {
     // SAFETY: called on the SDL owner thread with its open gamepad.
     if matches!(unsafe { (api.get_gamepad_type)(pad) }, 4..=6) {
         larp_game::prompts::InputStyle::PlayStation
-    } else { larp_game::prompts::InputStyle::Xbox }
+    } else {
+        larp_game::prompts::InputStyle::Xbox
+    }
 }
 
 #[cfg(test)]
@@ -626,6 +629,9 @@ mod tests {
     fn unmapped_sdl_buttons_do_not_leak_bits() {
         // Guide (5), Misc1 (15), Paddles (16..=19), Misc2+ (21..=25).
         assert_eq!(buttons_from(|b| matches!(b, 5 | 15..=19 | 21..=25)), 0);
-        assert_eq!(buttons_from(|b| b == 0 || b == 6 || b == 20), A | MENU | VIEW);
+        assert_eq!(
+            buttons_from(|b| b == 0 || b == 6 || b == 20),
+            A | MENU | VIEW
+        );
     }
 }

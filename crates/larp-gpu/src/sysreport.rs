@@ -26,12 +26,19 @@ pub(crate) fn memory_status() -> Option<[u64; 4]> {
     let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
     m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
     // SAFETY: a structure of the size its length field says.
-    (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some([m.ullTotalPhys, m.ullAvailPhys, m.ullTotalPageFile, m.ullAvailPageFile])
+    (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some([
+        m.ullTotalPhys,
+        m.ullAvailPhys,
+        m.ullTotalPageFile,
+        m.ullAvailPageFile,
+    ])
 }
 
 /// The process's commit (private bytes) and working set.
 fn process_memory() -> Option<[u64; 2]> {
-    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
     let mut c: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
     c.cb = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
@@ -47,7 +54,9 @@ fn windows_value(name: &str) -> Option<String> {
 
 /// A string or DWORD value (as text) under `HKLM\<key>`; `None` where it is not set.
 fn machine_value(key: &str, name: &str) -> Option<String> {
-    use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW};
+    use windows_sys::Win32::System::Registry::{
+        HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
+    };
     let key: Vec<u16> = key.encode_utf16().chain([0]).collect();
     let value: Vec<u16> = name.encode_utf16().chain([0]).collect();
     let mut buffer = [0u16; 128];
@@ -55,14 +64,30 @@ fn machine_value(key: &str, name: &str) -> Option<String> {
     let mut kind = 0u32;
     // SAFETY: terminated names, a buffer of `size` bytes.
     let r = unsafe {
-        RegGetValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), value.as_ptr(), RRF_RT_REG_SZ | RRF_RT_REG_DWORD, &mut kind, buffer.as_mut_ptr().cast(), &mut size)
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_SZ | RRF_RT_REG_DWORD,
+            &mut kind,
+            buffer.as_mut_ptr().cast(),
+            &mut size,
+        )
     };
     if r != 0 {
         return None;
     }
     if kind == 4 {
         // REG_DWORD
-        return Some(u32::from_le_bytes([buffer[0] as u8, (buffer[0] >> 8) as u8, buffer[1] as u8, (buffer[1] >> 8) as u8]).to_string());
+        return Some(
+            u32::from_le_bytes([
+                buffer[0] as u8,
+                (buffer[0] >> 8) as u8,
+                buffer[1] as u8,
+                (buffer[1] >> 8) as u8,
+            ])
+            .to_string(),
+        );
     }
     let n = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
     Some(String::from_utf16_lossy(&buffer[..n]))
@@ -73,14 +98,20 @@ fn machine_value(key: &str, name: &str) -> Option<String> {
 fn drive(path: &Path) -> Option<(String, Option<bool>, u64)> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, GetDiskFreeSpaceExW, GetVolumePathNameW, OPEN_EXISTING,
+        CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, GetDiskFreeSpaceExW, GetVolumePathNameW,
+        OPEN_EXISTING,
     };
     use windows_sys::Win32::System::IO::DeviceIoControl;
     use windows_sys::Win32::System::Ioctl::{
         DEVICE_SEEK_PENALTY_DESCRIPTOR, IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery,
         STORAGE_PROPERTY_QUERY, StorageDeviceSeekPenaltyProperty,
     };
-    let wide: Vec<u16> = path.as_os_str().to_string_lossy().encode_utf16().chain([0]).collect();
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .to_string_lossy()
+        .encode_utf16()
+        .chain([0])
+        .collect();
     let mut root = [0u16; 260];
     // SAFETY: a terminated path and a buffer of its length.
     if unsafe { GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), root.len() as u32) } == 0 {
@@ -90,14 +121,32 @@ fn drive(path: &Path) -> Option<(String, Option<bool>, u64)> {
     let root_text = String::from_utf16_lossy(&root[..n]);
     let mut free = 0u64;
     // SAFETY: a terminated root; the other outputs left out.
-    unsafe { GetDiskFreeSpaceExW(root.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) };
+    unsafe {
+        GetDiskFreeSpaceExW(
+            root.as_ptr(),
+            &mut free,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
     // `\\.\C:` for a drive letter; other mount points are not asked.
-    let letter = root_text.chars().next().filter(|c| c.is_ascii_alphabetic() && root_text.get(1..2) == Some(":"));
+    let letter = root_text
+        .chars()
+        .next()
+        .filter(|c| c.is_ascii_alphabetic() && root_text.get(1..2) == Some(":"));
     let penalty = letter.and_then(|l| {
         let device: Vec<u16> = format!("\\\\.\\{l}:").encode_utf16().chain([0]).collect();
         // SAFETY: a terminated device name; no access asked, only a query.
         let h = unsafe {
-            CreateFileW(device.as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null(), OPEN_EXISTING, 0, std::ptr::null_mut())
+            CreateFileW(
+                device.as_ptr(),
+                0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                0,
+                std::ptr::null_mut(),
+            )
         };
         if h == INVALID_HANDLE_VALUE {
             return None;
@@ -131,7 +180,9 @@ fn drive(path: &Path) -> Option<(String, Option<bool>, u64)> {
 
 /// AMD's shader cache (`%LOCALAPPDATA%\AMD\DxcCache`): its files, size and newest write.
 fn amd_shader_cache() -> Option<(u64, u64, std::time::SystemTime)> {
-    let dir = Path::new(&std::env::var_os("LOCALAPPDATA")?).join("AMD").join("DxcCache");
+    let dir = Path::new(&std::env::var_os("LOCALAPPDATA")?)
+        .join("AMD")
+        .join("DxcCache");
     let mut files = 0u64;
     let mut bytes = 0u64;
     let mut newest = std::time::UNIX_EPOCH;
@@ -161,8 +212,14 @@ pub fn system(title_dir: &Path, cache_dir: Option<&Path>) -> String {
     let build = windows_value("CurrentBuild").unwrap_or_default();
     let ubr = windows_value("UBR").unwrap_or_default();
     let version = windows_value("DisplayVersion").unwrap_or_default();
-    let windows = if build.parse::<u32>().is_ok_and(|b| b >= 22000) { "Windows 11" } else { "Windows 10" };
-    lines.push(format!("windows        {windows} {version} (build {build}.{ubr})"));
+    let windows = if build.parse::<u32>().is_ok_and(|b| b >= 22000) {
+        "Windows 11"
+    } else {
+        "Windows 10"
+    };
+    lines.push(format!(
+        "windows        {windows} {version} (build {build}.{ubr})"
+    ));
     if let Some([total, free, limit, limit_free]) = memory_status() {
         lines.push(format!(
             "memory         RAM {:.1} GB ({:.1} GB free); RAM plus page file {:.1} GB ({:.1} GB free)",
@@ -197,7 +254,11 @@ pub fn system(title_dir: &Path, cache_dir: Option<&Path>) -> String {
                 .to_owned(),
         );
     }
-    if delay.as_deref().and_then(|d| d.parse::<u32>().ok()).is_some_and(|d| d < 2) {
+    if delay
+        .as_deref()
+        .and_then(|d| d.parse::<u32>().ok())
+        .is_some_and(|d| d < 2)
+    {
         advice.push(
             "Windows' GPU timeout (TdrDelay) is below its default of 2 s: long first shader compiles and heavy \
              frames end in a device removal sooner"
@@ -212,7 +273,10 @@ pub fn system(title_dir: &Path, cache_dir: Option<&Path>) -> String {
                 Some(false) => "an SSD",
                 None => "a drive that does not say",
             };
-            lines.push(format!("drive          the {what} on {root}: {kind}, {:.0} GB free", gb(free)));
+            lines.push(format!(
+                "drive          the {what} on {root}: {kind}, {:.0} GB free",
+                gb(free)
+            ));
             if penalty == Some(true) && what == "game" {
                 advice.push(format!(
                     "the game is on a hard disk ({root}): cutscenes that do not render and crashes at loading screens \
@@ -220,14 +284,21 @@ pub fn system(title_dir: &Path, cache_dir: Option<&Path>) -> String {
                 ));
             }
             if what == "cache" && gb(free) < 10.0 {
-                advice.push(format!("only {:.0} GB free where the cache is ({root}): the shaders need room", gb(free)));
+                advice.push(format!(
+                    "only {:.0} GB free where the cache is ({root}): the shaders need room",
+                    gb(free)
+                ));
             }
         }
     }
     // Game files whose absence is known to stop the game later (crash offsets
     // tracked down by players, 8.12.): told now, by their presence and size
     // only (nothing of them is read).
-    let ttdb = title_dir.join("data").join("ttdb").join("graphics").join("ttdb_graphics.ttpf");
+    let ttdb = title_dir
+        .join("data")
+        .join("ttdb")
+        .join("graphics")
+        .join("ttdb_graphics.ttpf");
     if title_dir.join("data").join("ttdb").is_dir() {
         match std::fs::metadata(&ttdb) {
             Ok(m) if m.len() == 34_411_776 => {}
@@ -252,17 +323,25 @@ pub fn system(title_dir: &Path, cache_dir: Option<&Path>) -> String {
     }
     match amd_shader_cache() {
         Some((files, bytes, newest)) => {
-            let age = newest.elapsed().map_or(String::from("?"), |d| format!("{} h", d.as_secs() / 3600));
+            let age = newest
+                .elapsed()
+                .map_or(String::from("?"), |d| format!("{} h", d.as_secs() / 3600));
             lines.push(format!(
                 "shader cache   AMD's DxcCache: {files} files, {:.1} GB, newest written {age} ago",
                 gb(bytes)
             ));
         }
-        None => lines.push("shader cache   AMD's DxcCache: not there (not an AMD card, or the driver keeps none)".to_owned()),
+        None => lines.push(
+            "shader cache   AMD's DxcCache: not there (not an AMD card, or the driver keeps none)"
+                .to_owned(),
+        ),
     }
     for line in &lines {
         println!("{line}");
-        tracing::info!("system: {}", line.split_whitespace().collect::<Vec<_>>().join(" "));
+        tracing::info!(
+            "system: {}",
+            line.split_whitespace().collect::<Vec<_>>().join(" ")
+        );
     }
     for a in &advice {
         println!("advisor        {a}");
@@ -282,7 +361,11 @@ pub(crate) fn health(fps: f64, draws: f64) {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let now = crate::host::now_ms();
     let next = NEXT.load(Ordering::Relaxed);
-    if now < next || NEXT.compare_exchange(next, now + EVERY_MS, Ordering::Relaxed, Ordering::Relaxed).is_err() {
+    if now < next
+        || NEXT
+            .compare_exchange(next, now + EVERY_MS, Ordering::Relaxed, Ordering::Relaxed)
+            .is_err()
+    {
         return;
     }
     // Windows charges every graphics allocation (the card's memory and the
@@ -303,7 +386,12 @@ pub(crate) fn health(fps: f64, draws: f64) {
         None => format!("committed {:.1} GB, resident {:.1} GB", gb(commit), gb(ws)),
     });
     let system = memory_status().map_or(String::from("?"), |[_, free, limit, limit_free]| {
-        format!("RAM free {:.1} GB, commit {:.1} of {:.1} GB", gb(free), gb(limit - limit_free), gb(limit))
+        format!(
+            "RAM free {:.1} GB, commit {:.1} of {:.1} GB",
+            gb(free),
+            gb(limit - limit_free),
+            gb(limit)
+        )
     });
     let card = crate::cardmem::figures().map_or(String::from("?"), |f| {
         format!("{:.1} of {:.1} GB", gb(f.used), gb(f.budget))
@@ -313,7 +401,9 @@ pub(crate) fn health(fps: f64, draws: f64) {
     // the process's commit that larp's own accounts do not show.
     let shared = crate::host::host()
         .and_then(|h| h.video_memory_groups())
-        .map_or(String::from("?"), |[_, shared]| format!("{:.1} GB", gb(shared[1])));
+        .map_or(String::from("?"), |[_, shared]| {
+            format!("{:.1} GB", gb(shared[1]))
+        });
     let [made, loaded, making, waiting] = crate::pipeline::host_counts();
     // What of the pipelines stays in memory: host pipelines alive now (the
     // driver keeps code and state for each), and the shader table, which

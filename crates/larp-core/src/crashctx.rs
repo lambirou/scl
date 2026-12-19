@@ -42,9 +42,15 @@ pub fn note_event(what: &str) {
 pub fn context() -> String {
     let mut out = String::new();
     if let Some(started) = STARTED.get() {
-        out.push_str(&format!("  run: {} s since the start", started.elapsed().as_secs()));
+        out.push_str(&format!(
+            "  run: {} s since the start",
+            started.elapsed().as_secs()
+        ));
         match WORLD.get() {
-            Some(world) => out.push_str(&format!(", {} s since the world was entered\n", world.elapsed().as_secs())),
+            Some(world) => out.push_str(&format!(
+                ", {} s since the world was entered\n",
+                world.elapsed().as_secs()
+            )),
             None => out.push_str(", before the world was entered (title screen or loading)\n"),
         }
     }
@@ -55,7 +61,10 @@ pub fn context() -> String {
     }
     if let Ok(events) = EVENTS.try_lock() {
         for (at, what) in events.iter() {
-            out.push_str(&format!("  event {} s before: {what}\n", at.elapsed().as_secs()));
+            out.push_str(&format!(
+                "  event {} s before: {what}\n",
+                at.elapsed().as_secs()
+            ));
         }
     }
     out
@@ -79,7 +88,11 @@ mod tests {
         assert!(text.contains("  options: LARP_FG_PROXY=0\n"), "{text}");
         // Only the last EVENT_LINES are kept: the first few are gone, the world's is the last.
         assert!(!text.contains("event 0\n"), "{text}");
-        assert!(text.trim_end().ends_with("the world was entered (render phases built)"), "{text}");
+        assert!(
+            text.trim_end()
+                .ends_with("the world was entered (render phases built)"),
+            "{text}"
+        );
         assert_eq!(text.matches("  event ").count(), EVENT_LINES);
     }
 }

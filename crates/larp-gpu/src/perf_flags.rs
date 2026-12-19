@@ -31,7 +31,11 @@ fn flag_on(value: Option<&std::ffi::OsStr>) -> bool {
 #[inline]
 pub(crate) fn upload_arena_shared() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    env_bool(&ON, "LARP_UPLOAD_ARENA_SHARED", "shared texture upload arenas")
+    env_bool(
+        &ON,
+        "LARP_UPLOAD_ARENA_SHARED",
+        "shared texture upload arenas",
+    )
 }
 
 /// Heaps of placed buffers (`crate::heaps`): one thread at a time makes a
@@ -54,21 +58,33 @@ pub(crate) fn heap_grow_one() -> bool {
 #[inline]
 pub(crate) fn async_resident() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    env_bool(&ON, "LARP_ASYNC_RESIDENT", "asynchronous residency of new read-only textures")
+    env_bool(
+        &ON,
+        "LARP_ASYNC_RESIDENT",
+        "asynchronous residency of new read-only textures",
+    )
 }
 
 /// Refill spares in the background once a quarter of the arena is used.
 #[inline]
 pub(crate) fn upload_arena_ahead() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    env_bool(&ON, "LARP_UPLOAD_ARENA_AHEAD", "background texture upload arena refill")
+    env_bool(
+        &ON,
+        "LARP_UPLOAD_ARENA_AHEAD",
+        "background texture upload arena refill",
+    )
 }
 
 /// Retain bounded upload capacity across bursts, subject to memory pressure.
 #[inline]
 pub(crate) fn upload_heap_retain() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    env_bool(&ON, "LARP_UPLOAD_HEAP_RETAIN", "bounded upload heap reserve")
+    env_bool(
+        &ON,
+        "LARP_UPLOAD_HEAP_RETAIN",
+        "bounded upload heap reserve",
+    )
 }
 
 #[cfg(test)]
@@ -87,7 +103,10 @@ mod tests {
     #[test]
     fn zero_or_off_turn_it_off_even_with_spaces() {
         for v in ["0", "off", "OFF", "Off", "0 ", " 0", "off ", "\t0\r\n"] {
-            assert!(!flag_on(Some(OsStr::new(v))), "{v:?} should turn the flag off");
+            assert!(
+                !flag_on(Some(OsStr::new(v))),
+                "{v:?} should turn the flag off"
+            );
         }
     }
 }
@@ -102,19 +121,31 @@ pub(crate) fn fast_heap_tables() -> bool {
 #[inline]
 pub(crate) fn opt_copy_batch() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    env_bool(&ON, "LARP_OPT_COPY_BATCH", "copy-upload batching & coalescing")
+    env_bool(
+        &ON,
+        "LARP_OPT_COPY_BATCH",
+        "copy-upload batching & coalescing",
+    )
 }
 
 #[inline]
 pub(crate) fn opt_view_mirror() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    env_bool(&ON, "LARP_OPT_VIEW_MIRROR", "descriptor view mirror fast path")
+    env_bool(
+        &ON,
+        "LARP_OPT_VIEW_MIRROR",
+        "descriptor view mirror fast path",
+    )
 }
 
 #[inline]
 pub(crate) fn opt_list_reuse() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    env_bool(&ON, "LARP_OPT_LIST_REUSE", "command-list reset/recycle fast path")
+    env_bool(
+        &ON,
+        "LARP_OPT_LIST_REUSE",
+        "command-list reset/recycle fast path",
+    )
 }
 
 #[inline]
@@ -134,9 +165,13 @@ pub(crate) fn opt_release_held() -> bool {
 pub(crate) fn opt_heap_coalesce() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var_os("LARP_HEAP_COALESCE")
-            .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("true"));
-        tracing::info!(on, "perf: fed graphics heap mirror coalescing & overlap elimination (LARP_HEAP_COALESCE)");
+        let on = std::env::var_os("LARP_HEAP_COALESCE").is_some_and(|v| {
+            v == "1" || v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("true")
+        });
+        tracing::info!(
+            on,
+            "perf: fed graphics heap mirror coalescing & overlap elimination (LARP_HEAP_COALESCE)"
+        );
         on
     })
 }
@@ -156,7 +191,11 @@ pub(crate) fn opt_heap_coalesce() -> bool {
 #[inline]
 pub(crate) fn fed_gpu_upload() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    env_bool(&ON, "LARP_FED_GPU_UPLOAD", "the fed graphics heap written by the CPU in the card's memory")
+    env_bool(
+        &ON,
+        "LARP_FED_GPU_UPLOAD",
+        "the fed graphics heap written by the CPU in the card's memory",
+    )
 }
 
 /// Streamed geometry's pieces are committed whole rather than mapped tile by
@@ -173,9 +212,12 @@ pub(crate) fn fed_gpu_upload() -> bool {
 #[inline]
 pub(crate) fn geometry_whole() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    env_bool(&ON, "LARP_GEOMETRY_WHOLE", "streamed geometry's pieces committed whole, not mapped tile by tile")
+    env_bool(
+        &ON,
+        "LARP_GEOMETRY_WHOLE",
+        "streamed geometry's pieces committed whole, not mapped tile by tile",
+    )
 }
-
 
 /// The card memory, in bytes, from which [`geometry_whole`] is worth it: 16 GiB.
 pub(crate) const GEOMETRY_WHOLE_VRAM: u64 = 16 << 30;

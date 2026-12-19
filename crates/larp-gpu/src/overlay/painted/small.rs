@@ -21,11 +21,15 @@ pub(super) fn scale(height: u32) -> f32 {
 pub(super) fn paint(s: &Snapshot, height: u32) -> Canvas {
     let k = scale(height) * panels::scale();
     // (text, whether it is a figure, colour); a label that names the figure after it starts a group.
-    let mut parts: Vec<(String, bool, [u8; 3])> = vec![(format!("{:.0}", s.fps), true, S_TEXT), ("fps".into(), false, S_LABEL)];
-    let mut group = |parts: &mut Vec<(String, bool, [u8; 3])>, label: &str, figure: String, colour: [u8; 3]| {
-        parts.push((label.to_owned(), false, S_LABEL));
-        parts.push((figure, true, colour));
-    };
+    let mut parts: Vec<(String, bool, [u8; 3])> = vec![
+        (format!("{:.0}", s.fps), true, S_TEXT),
+        ("fps".into(), false, S_LABEL),
+    ];
+    let mut group =
+        |parts: &mut Vec<(String, bool, [u8; 3])>, label: &str, figure: String, colour: [u8; 3]| {
+            parts.push((label.to_owned(), false, S_LABEL));
+            parts.push((figure, true, colour));
+        };
     if s.generation.0 > 1 {
         group(&mut parts, "FG", format!("{:.0}", s.screen_fps), S_ACCENT);
     }
@@ -40,7 +44,12 @@ pub(super) fn paint(s: &Snapshot, height: u32) -> Canvas {
         group(&mut parts, "GPU", format!("{busy:.0}%"), S_TEXT);
     }
     if let Some((used, budget)) = s.vram {
-        group(&mut parts, "VRAM", format!("{used:.1}/{budget:.0} GB"), S_TEXT);
+        group(
+            &mut parts,
+            "VRAM",
+            format!("{used:.1}/{budget:.0} GB"),
+            S_TEXT,
+        );
     }
     group(&mut parts, "RAM", format!("{:.1} GB", s.ram), S_TEXT);
     const GROUPS: [&str; 5] = ["FG", "1%", "GPU", "VRAM", "RAM"];
@@ -52,7 +61,9 @@ pub(super) fn paint(s: &Snapshot, height: u32) -> Canvas {
         .map(|(i, p)| {
             if i == 0 {
                 0.0
-            } else if GROUPS.contains(&p.0.as_str()) || (p.1 && !parts[i - 1].1 && !GROUPS.contains(&parts[i - 1].0.as_str())) {
+            } else if GROUPS.contains(&p.0.as_str())
+                || (p.1 && !parts[i - 1].1 && !GROUPS.contains(&parts[i - 1].0.as_str()))
+            {
                 12.0
             } else {
                 4.0
@@ -69,7 +80,16 @@ pub(super) fn paint(s: &Snapshot, height: u32) -> Canvas {
         x += gaps[i];
         // (Below 600 the canvas draws in its own face, not the menu's narrow figures.)
         let weight = if *figure { 590 } else { 400 };
-        x += c.text(x * k, (11.0 - size * 0.66) * k, size * k, weight, *colour, 1.0, Align::Left, t) / k;
+        x += c.text(
+            x * k,
+            (11.0 - size * 0.66) * k,
+            size * k,
+            weight,
+            *colour,
+            1.0,
+            Align::Left,
+            t,
+        ) / k;
     }
     let w = (((x + pad) * k).ceil() as u32).min(c.w);
     let mut out = Canvas::new(w, h);

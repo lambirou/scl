@@ -12,8 +12,8 @@
 //! began.
 //! A reader of the trace finds the frames by "the title's present".
 
-use std::cell::RefCell;
 use larp_tracy::Zone;
+use std::cell::RefCell;
 
 /// A place or stage that has a zone.
 #[derive(Clone, Copy)]
@@ -136,22 +136,38 @@ pub(crate) struct Opened {
 /// In `place` until the guard goes.
 pub(crate) fn enter(place: Place) -> Opened {
     if !larp_tracy::ON {
-        return Opened { zone: None, outer: None, submission: false };
+        return Opened {
+            zone: None,
+            outer: None,
+            submission: false,
+        };
     }
     let zone = of(place);
     let outer = STAGE.with(|s| s.take());
-    Opened { zone: Some(zone), outer, submission: false }
+    Opened {
+        zone: Some(zone),
+        outer,
+        submission: false,
+    }
 }
 
 /// `Host::submit` until the guard goes: its first stage is the lock.
 pub(crate) fn submission() -> Opened {
     crate::hitch::stage(Place::Lock as usize);
     if !larp_tracy::ON {
-        return Opened { zone: None, outer: None, submission: true };
+        return Opened {
+            zone: None,
+            outer: None,
+            submission: true,
+        };
     }
     let zone = larp_tracy::zone!("submission");
     let outer = STAGE.with(|s| s.replace(Some(of(Place::Lock))));
-    Opened { zone: Some(zone), outer, submission: true }
+    Opened {
+        zone: Some(zone),
+        outer,
+        submission: true,
+    }
 }
 
 impl Drop for Opened {

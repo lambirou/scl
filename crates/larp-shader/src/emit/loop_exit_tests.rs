@@ -21,7 +21,9 @@ use windows::core::Interface;
 use super::buffer_tests::gpu::{ONE_AT_A_TIME, buffer, device, transition};
 use super::host::Host;
 use super::{HostShader, lower, validator};
-use crate::native::{ComputeIo, HwStage, NativeProgram, ResourceType, RootParam, RootType, StageIo, UsedResource};
+use crate::native::{
+    ComputeIo, HwStage, NativeProgram, ResourceType, RootParam, RootType, StageIo, UsedResource,
+};
 use crate::{io, ir, resource, structure};
 
 const THREADS: u32 = 64;
@@ -67,18 +69,18 @@ fn program() -> Vec<u32> {
     program_with(&[
         // A: header
         vop2(V_ADD_NC_U32, 1, inline(1), V + 1),
-        vopc(V_CMP_EQ_U32, inline(0), V + 2),       // stay while v2 == 0
+        vopc(V_CMP_EQ_U32, inline(0), V + 2), // stay while v2 == 0
         s_and_b32(EXEC_LO, EXEC_LO, VCC_LO),
-        sopp(S_CBRANCH_EXECZ, 1),                   // -> A exit
-        sopp(S_BRANCH, -5),                         // A latch -> A header
+        sopp(S_CBRANCH_EXECZ, 1), // -> A exit
+        sopp(S_BRANCH, -5),       // A latch -> A header
         // A exit
         s_mov_b32(EXEC_LO, 20),
         // B: header
         vop2(V_ADD_NC_U32, 3, inline(1), V + 3),
-        vopc(V_CMP_GT_U32, inline(8), V + 3),       // stay while 8 > v3
+        vopc(V_CMP_GT_U32, inline(8), V + 3), // stay while 8 > v3
         s_and_b32(EXEC_LO, EXEC_LO, VCC_LO),
-        sopp(S_CBRANCH_EXECZ, 1),                   // -> B exit
-        sopp(S_BRANCH, -5),                         // B latch -> B header
+        sopp(S_CBRANCH_EXECZ, 1), // -> B exit
+        sopp(S_BRANCH, -5),       // B latch -> B header
         // B exit
         s_mov_b32(EXEC_LO, 20),
     ])
@@ -94,19 +96,19 @@ fn nested_program() -> Vec<u32> {
     program_with(&[
         // outer: header
         vop2(V_ADD_NC_U32, 1, inline(1), V + 1),
-        s_mov_b32(22, EXEC_LO),                     // s22 = exec at the outer pass
+        s_mov_b32(22, EXEC_LO), // s22 = exec at the outer pass
         // inner: header
         vop2(V_ADD_NC_U32, 3, inline(1), V + 3),
-        vopc(V_CMP_EQ_U32, inline(0), V + 2),       // stay while v2 == 0
+        vopc(V_CMP_EQ_U32, inline(0), V + 2), // stay while v2 == 0
         s_and_b32(EXEC_LO, EXEC_LO, VCC_LO),
-        sopp(S_CBRANCH_EXECZ, 1),                   // -> inner exit
-        sopp(S_BRANCH, -5),                         // inner latch -> inner header
+        sopp(S_CBRANCH_EXECZ, 1), // -> inner exit
+        sopp(S_BRANCH, -5),       // inner latch -> inner header
         // inner exit
         s_mov_b32(EXEC_LO, 22),
-        vopc(V_CMP_GT_U32, inline(4), V + 1),       // stay while 4 > v1
+        vopc(V_CMP_GT_U32, inline(4), V + 1), // stay while 4 > v1
         s_and_b32(EXEC_LO, EXEC_LO, VCC_LO),
-        sopp(S_CBRANCH_EXECZ, 1),                   // -> outer exit
-        sopp(S_BRANCH, -12),                        // outer latch -> outer header
+        sopp(S_CBRANCH_EXECZ, 1), // -> outer exit
+        sopp(S_BRANCH, -12),      // outer latch -> outer header
         // outer exit
         s_mov_b32(EXEC_LO, 20),
     ])
@@ -122,11 +124,11 @@ fn program_with(loops: &[u32]) -> Vec<u32> {
     // s_load_dwordx4 s[8:11], s[4:5], 0
     w.extend([0x3D << 26 | 0x02 << 18 | 8 << 6 | 4 >> 1, 125 << 25]);
     w.extend([
-        vop1_mov(1, inline(0)),                     // v1 = loop A count
-        vop1_mov(3, inline(0)),                     // v3 = loop B count
-        vop2(V_AND_B32, 2, inline(3), V),           // v2 = tid & 3
-        vop2(V_OR_B32, 2, 21, V + 2),               // v2 |= group
-        s_mov_b32(20, EXEC_LO),                     // s20 = exec
+        vop1_mov(1, inline(0)),           // v1 = loop A count
+        vop1_mov(3, inline(0)),           // v3 = loop B count
+        vop2(V_AND_B32, 2, inline(3), V), // v2 = tid & 3
+        vop2(V_OR_B32, 2, 21, V + 2),     // v2 |= group
+        s_mov_b32(20, EXEC_LO),           // s20 = exec
     ]);
     w.extend_from_slice(loops);
     w.extend([
@@ -138,7 +140,10 @@ fn program_with(loops: &[u32]) -> Vec<u32> {
         vop2(V_LSHLREV_B32, 5, inline(2), V + 5),  // v5 *= 4
     ]);
     // buffer_store_dword v4, v5, s[8:11], 0 offen
-    w.extend([0xE000_0000 | 0x1C << 18 | 1 << 12, 0x80 << 24 | (8 >> 2) << 16 | 4 << 8 | 5]);
+    w.extend([
+        0xE000_0000 | 0x1C << 18 | 1 << 12,
+        0x80 << 24 | (8 >> 2) << 16 | 4 << 8 | 5,
+    ]);
     w.push(sopp(0x01, 0)); // s_endpgm
     w
 }
@@ -188,7 +193,8 @@ fn translate_words(words: &[u32]) -> HostShader {
     };
     let p = ir::build(&native.code, native.wave64, native.vgprs).expect("ir::build");
     let st = structure::structure(&p).expect("structure");
-    let res = resource::track(&p, &native.layout, native.stage, Some(&st)).expect("resource::track");
+    let res =
+        resource::track(&p, &native.layout, native.stage, Some(&st)).expect("resource::track");
     let io = io::raise(&p, &native).expect("io::raise");
     let l = lower::lower(&lower::Parts {
         native: &native,
@@ -230,14 +236,35 @@ fn dispatch(host: &Host, shader: &HostShader) -> Result<Vec<u32>, String> {
     // outlive its execution (waited for below).
     unsafe {
         let queue: ID3D12CommandQueue = device
-            .CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC { Type: D3D12_COMMAND_LIST_TYPE_DIRECT, ..Default::default() })
+            .CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
+                Type: D3D12_COMMAND_LIST_TYPE_DIRECT,
+                ..Default::default()
+            })
             .map_err(e)?;
-        let alloc: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).map_err(e)?;
-        let list: ID3D12GraphicsCommandList =
-            device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &alloc, None).map_err(e)?;
-        let target = buffer(device, 4 * words, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        let zeros = buffer(device, 1 << 16, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON);
-        let back = buffer(device, 4 * words, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
+        let alloc: ID3D12CommandAllocator = device
+            .CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)
+            .map_err(e)?;
+        let list: ID3D12GraphicsCommandList = device
+            .CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &alloc, None)
+            .map_err(e)?;
+        let target = buffer(
+            device,
+            4 * words,
+            D3D12_HEAP_TYPE_DEFAULT,
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        );
+        let zeros = buffer(
+            device,
+            1 << 16,
+            D3D12_HEAP_TYPE_DEFAULT,
+            D3D12_RESOURCE_STATE_COMMON,
+        );
+        let back = buffer(
+            device,
+            4 * words,
+            D3D12_HEAP_TYPE_READBACK,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+        );
         let heap: ID3D12DescriptorHeap = device
             .CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
                 Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
@@ -258,7 +285,12 @@ fn dispatch(host: &Host, shader: &HostShader) -> Result<Vec<u32>, String> {
                 },
             },
         };
-        device.CreateUnorderedAccessView(&target, None, Some(&uav), heap.GetCPUDescriptorHandleForHeapStart());
+        device.CreateUnorderedAccessView(
+            &target,
+            None,
+            Some(&uav),
+            heap.GetCPUDescriptorHandleForHeapStart(),
+        );
         list.SetDescriptorHeaps(&[Some(heap.clone())]);
         list.SetComputeRootSignature(&root);
         list.SetPipelineState(&pso);
@@ -281,7 +313,12 @@ fn dispatch(host: &Host, shader: &HostShader) -> Result<Vec<u32>, String> {
                 0 => list.SetComputeRootConstantBufferView(param, zero_va),
                 1 => list.SetComputeRootShaderResourceView(param, zero_va),
                 _ => {
-                    let b = buffer(device, 1 << 16, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                    let b = buffer(
+                        device,
+                        1 << 16,
+                        D3D12_HEAP_TYPE_DEFAULT,
+                        D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                    );
                     list.SetComputeRootUnorderedAccessView(param, b.GetGPUVirtualAddress());
                     scratch.push(b);
                 }
@@ -290,7 +327,11 @@ fn dispatch(host: &Host, shader: &HostShader) -> Result<Vec<u32>, String> {
         let ud = vec![0u32; shader.user_data_dwords().max(1) as usize];
         list.SetComputeRoot32BitConstants(0, ud.len() as u32, ud.as_ptr().cast(), 0);
         list.Dispatch(GROUPS, 1, 1);
-        list.ResourceBarrier(&[transition(&target, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
+        list.ResourceBarrier(&[transition(
+            &target,
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+            D3D12_RESOURCE_STATE_COPY_SOURCE,
+        )]);
         list.CopyBufferRegion(&back, 0, &target, 0, 4 * words);
         list.Close().map_err(e)?;
         queue.ExecuteCommandLists(&[Some(list.cast().map_err(e)?)]);
@@ -321,7 +362,11 @@ fn dispatch(host: &Host, shader: &HostShader) -> Result<Vec<u32>, String> {
 #[ignore = "runs on the host GPU and WARP"]
 fn loop_exit_flag_is_each_invocations_own() {
     assert!(super::loop_exit(), "LARP_LOOP_EXIT is off");
-    assert_eq!(super::loop_limit(), lower::LOOP_LIMIT, "a compute loop's limit is then 4,096");
+    assert_eq!(
+        super::loop_limit(),
+        lower::LOOP_LIMIT,
+        "a compute loop's limit is then 4,096"
+    );
     let shader = translate();
     if let Ok(path) = std::env::var("LARP_LOOP_EXIT_DXIL") {
         std::fs::write(path, &shader.dxil).expect("write the container");
@@ -348,21 +393,35 @@ fn loop_exit_flag_is_each_invocations_own() {
             let (a, b) = (w >> 16, w & 0xFFFF);
             if tid & 3 == 0 && group == 0 {
                 // stopped by the limit in loop A, so loop B leaves at its first latch
-                assert!(a >= 4095 && b == 1, "{label}: group {group} lane {tid}: A {a} B {b}");
+                assert!(
+                    a >= 4095 && b == 1,
+                    "{label}: group {group} lane {tid}: A {a} B {b}"
+                );
                 stuck += 1;
             } else {
-                assert!(a == 1 && b == 8, "{label}: group {group} lane {tid}: A {a} B {b}, want A 1 B 8");
+                assert!(
+                    a == 1 && b == 8,
+                    "{label}: group {group} lane {tid}: A {a} B {b}, want A 1 B 8"
+                );
                 free += 1;
             }
         }
         // SAFETY: plain DXGI calls with valid out pointers.
         let adapter = unsafe {
-            windows::Win32::Graphics::Dxgi::CreateDXGIFactory2::<windows::Win32::Graphics::Dxgi::IDXGIFactory4>(
-                windows::Win32::Graphics::Dxgi::DXGI_CREATE_FACTORY_FLAGS(0),
-            )
-            .and_then(|f| f.EnumAdapterByLuid::<windows::Win32::Graphics::Dxgi::IDXGIAdapter1>(host.device.GetAdapterLuid()))
+            windows::Win32::Graphics::Dxgi::CreateDXGIFactory2::<
+                windows::Win32::Graphics::Dxgi::IDXGIFactory4,
+            >(windows::Win32::Graphics::Dxgi::DXGI_CREATE_FACTORY_FLAGS(0))
+            .and_then(|f| {
+                f.EnumAdapterByLuid::<windows::Win32::Graphics::Dxgi::IDXGIAdapter1>(
+                    host.device.GetAdapterLuid(),
+                )
+            })
             .and_then(|a| a.GetDesc1())
-            .map(|d| String::from_utf16_lossy(&d.Description).trim_end_matches('\0').to_owned())
+            .map(|d| {
+                String::from_utf16_lossy(&d.Description)
+                    .trim_end_matches('\0')
+                    .to_owned()
+            })
             .unwrap_or_default()
         };
         eprintln!(
@@ -383,7 +442,11 @@ fn loop_exit_flag_is_each_invocations_own() {
 #[ignore = "runs on the host GPU and WARP"]
 fn nested_loop_cut_leaves_the_outer_loop() {
     assert!(super::loop_exit(), "LARP_LOOP_EXIT is off");
-    assert_eq!(super::loop_limit(), lower::LOOP_LIMIT, "a compute loop's limit is then 4,096");
+    assert_eq!(
+        super::loop_limit(),
+        lower::LOOP_LIMIT,
+        "a compute loop's limit is then 4,096"
+    );
     let shader = translate_words(&nested_program());
     let mut copy = shader.dxil.clone();
     validator::Validator::load(validator::Validator::default_path().as_deref())
@@ -412,11 +475,17 @@ fn nested_loop_cut_leaves_the_outer_loop() {
                 );
                 stuck += 1;
             } else {
-                assert!(outer == 4 && inner == 4, "{label}: group {group} lane {tid}: outer {outer} inner {inner}, want 4 and 4");
+                assert!(
+                    outer == 4 && inner == 4,
+                    "{label}: group {group} lane {tid}: outer {outer} inner {inner}, want 4 and 4"
+                );
                 free += 1;
             }
         }
-        eprintln!("{label}: {stuck} lanes cut in the inner loop (outer 1, inner {}), {free} ran 4 and 4", got[0] & 0xFFFF);
+        eprintln!(
+            "{label}: {stuck} lanes cut in the inner loop (outer 1, inner {}), {free} ran 4 and 4",
+            got[0] & 0xFFFF
+        );
         ran += 1;
     }
     assert!(ran > 0, "no SM 6.6 device");

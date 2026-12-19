@@ -223,7 +223,9 @@ fn key_label(virtual_key: u8) -> Option<&'static str> {
         }
         b'A'..=b'Z' => {
             // As the player's keyboard prints it ([`use_printed_letters`]).
-            let letter = PRINTED.get().map_or(virtual_key, |p| p[usize::from(virtual_key - b'A')]);
+            let letter = PRINTED
+                .get()
+                .map_or(virtual_key, |p| p[usize::from(virtual_key - b'A')]);
             let at = usize::from(letter.wrapping_sub(b'A'));
             LETTERS.get(at..=at)?
         }
@@ -653,12 +655,21 @@ fn live_classes(abc: &mut Abc, numbers: &[(u32, [Vec<u8>; 3])]) -> Option<()> {
             parameters: 0,
             max_stack: 1,
             locals: 1,
-            code: Code::new().getlocal(0).pushscope().getlocal(0).constructsuper(0).returnvoid(),
+            code: Code::new()
+                .getlocal(0)
+                .pushscope()
+                .getlocal(0)
+                .constructsuper(0)
+                .returnvoid(),
         };
         abc.class(marker, &object, constructor, &[], Vec::new())?;
     }
     let base = abc.class_name(LIVE_BASE)?;
-    let slots = [abc.qname(b"", b"larpLook0"), abc.qname(b"", b"larpLook1"), abc.qname(b"", b"larpLook2")];
+    let slots = [
+        abc.qname(b"", b"larpLook0"),
+        abc.qname(b"", b"larpLook1"),
+        abc.qname(b"", b"larpLook2"),
+    ];
     let frame = abc.qname(b"", b"larpFrame");
     let add_child = abc.qname(b"", b"addChild");
     let add_listener = abc.qname(b"", b"addEventListener");
@@ -672,12 +683,24 @@ fn live_classes(abc: &mut Abc, numbers: &[(u32, [Vec<u8>; 3])]) -> Option<()> {
     // constructor(xbox, keys, playstation): an instance of each, added as
     // children; the frame handler run now and on every frame (a weak
     // listener, so the icon is not kept alive by it).
-    let mut code = Code::new().getlocal(0).pushscope().getlocal(0).constructsuper(0);
+    let mut code = Code::new()
+        .getlocal(0)
+        .pushscope()
+        .getlocal(0)
+        .constructsuper(0);
     for (index, &slot) in slots.iter().enumerate() {
-        code = code.getlocal(0).getlocal(index as u8 + 1).construct(0).setproperty(slot);
+        code = code
+            .getlocal(0)
+            .getlocal(index as u8 + 1)
+            .construct(0)
+            .setproperty(slot);
     }
     for &slot in &slots {
-        code = code.getlocal(0).getlocal(0).getproperty(slot).callpropvoid(add_child, 1);
+        code = code
+            .getlocal(0)
+            .getlocal(0)
+            .getproperty(slot)
+            .callpropvoid(add_child, 1);
     }
     code = code
         .getlocal(0)
@@ -786,7 +809,10 @@ pub(crate) fn with_alternates(
     for (style, icons) in &read {
         let mut sprites: HashMap<u32, u16> = HashMap::new();
         for (sprite, name) in icons.movie.classes().ok_or(Refusal::Unreadable)? {
-            if let Some(number) = name.strip_prefix(ICON_CLASS).and_then(|_| icon_number(name)) {
+            if let Some(number) = name
+                .strip_prefix(ICON_CLASS)
+                .and_then(|_| icon_number(name))
+            {
                 sprites.entry(number).or_insert(sprite);
             }
         }
@@ -799,10 +825,17 @@ pub(crate) fn with_alternates(
                 continue;
             }
             let class = icon_class(alternate_platform(*style), number);
-            copies.push(gfx::SpriteCopy { from: &icons.movie, sprite, class });
+            copies.push(gfx::SpriteCopy {
+                from: &icons.movie,
+                sprite,
+                class,
+            });
             numbers |= 1 << number;
         }
-        exported.push(Exported { style: *style, numbers });
+        exported.push(Exported {
+            style: *style,
+            numbers,
+        });
     }
     if copies.is_empty() {
         return Err(Refusal::NothingDrawn);
@@ -832,7 +865,9 @@ pub(crate) fn with_alternates(
         .collect();
     live_classes(&mut abc, &live).ok_or(Refusal::Unreadable)?;
     let abc = abc.do_abc().ok_or(Refusal::Unreadable)?;
-    let combined = movie.with_sprite_copies(&copies, &abc).ok_or(Refusal::Unreadable)?;
+    let combined = movie
+        .with_sprite_copies(&copies, &abc)
+        .ok_or(Refusal::Unreadable)?;
     Ok((combined, exported))
 }
 
@@ -956,7 +991,12 @@ pub(crate) mod fixtures {
         let classes = icons
             .iter()
             .enumerate()
-            .map(|(index, (number, _))| (sprite(index), format!("platform_xbsx.input_icons.Main_Button_{number}")))
+            .map(|(index, (number, _))| {
+                (
+                    sprite(index),
+                    format!("platform_xbsx.input_icons.Main_Button_{number}"),
+                )
+            })
             .collect();
         Parts {
             shapes,
@@ -983,7 +1023,9 @@ mod tests {
         DEFINE_SHAPE_3, PLACE_OBJECT_3, SHOW_FRAME, icon_movie, known_icons, mask, parts, picture,
         place, tag,
     };
-    use super::{Glyph, ICONS, Refusal, controls, icon_number, input_labels, key_caps, key_label, label};
+    use super::{
+        Glyph, ICONS, Refusal, controls, icon_number, input_labels, key_caps, key_label, label,
+    };
 
     #[test]
     fn look_prompts_match_the_stock_controls() {
@@ -1349,12 +1391,24 @@ mod tests {
             (PadControl::X, vec![0x20]),
             (PadControl::Y, vec![b'5']),
         ];
-        assert_eq!(labels_for(Some(&bound), &[PadControl::A]), Some(vec!["Shift"]));
-        assert_eq!(labels_for(Some(&bound), &[PadControl::RightTrigger]), Some(vec!["LMB"]));
-        assert_eq!(labels_for(Some(&bound), &[PadControl::X, PadControl::Y]), Some(vec!["Space", "5"]));
+        assert_eq!(
+            labels_for(Some(&bound), &[PadControl::A]),
+            Some(vec!["Shift"])
+        );
+        assert_eq!(
+            labels_for(Some(&bound), &[PadControl::RightTrigger]),
+            Some(vec!["LMB"])
+        );
+        assert_eq!(
+            labels_for(Some(&bound), &[PadControl::X, PadControl::Y]),
+            Some(vec!["Space", "5"])
+        );
         // Not bound to keyboard keys (the right stick is the mouse): show Mouse key caps
         // instead of leaving the controller (R) stick icon.
-        assert_eq!(labels_for(Some(&bound), &[PadControl::RightStickUp]), Some(vec!["M\u{2191}"]));
+        assert_eq!(
+            labels_for(Some(&bound), &[PadControl::RightStickUp]),
+            Some(vec!["M\u{2191}"])
+        );
         assert_eq!(
             labels_for(
                 Some(&bound),
@@ -1473,7 +1527,10 @@ mod tests {
                 let mut name = alternate_platform(look.style).to_vec();
                 name.extend(&ICON_CLASS[b"platform_xbsx".len()..]);
                 name.extend(number.to_string().bytes());
-                let (sprite, _) = classes.iter().find(|(_, class)| *class == name.as_slice()).unwrap();
+                let (sprite, _) = classes
+                    .iter()
+                    .find(|(_, class)| *class == name.as_slice())
+                    .unwrap();
                 // A sprite of its own, placing shapes of its own.
                 let sprite = sprites.iter().find(|s| s.id == *sprite).unwrap();
                 for placement in &sprite.placements {
@@ -1488,25 +1545,43 @@ mod tests {
         for (id, class) in base.classes().unwrap() {
             assert!(classes.contains(&(id, class)));
         }
-        assert_eq!(exported.iter().map(|look| look.style).collect::<Vec<_>>(), [None, Some(Style::KeyCaps)]);
+        assert_eq!(
+            exported.iter().map(|look| look.style).collect::<Vec<_>>(),
+            [None, Some(Style::KeyCaps)]
+        );
     }
-
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
-pub enum InputStyle { Xbox, KeyCaps, PlayStation }
+pub enum InputStyle {
+    Xbox,
+    KeyCaps,
+    PlayStation,
+}
 static LAST: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(255);
 pub fn follow_input(initial: Option<Style>) {
-    let code = match initial { None => 0, Some(Style::KeyCaps) => 1, Some(Style::PlayStation) => 2 };
-    LAST.store(code,std::sync::atomic::Ordering::Release);
+    let code = match initial {
+        None => 0,
+        Some(Style::KeyCaps) => 1,
+        Some(Style::PlayStation) => 2,
+    };
+    LAST.store(code, std::sync::atomic::Ordering::Release);
 }
-pub fn follows_input() -> bool { LAST.load(std::sync::atomic::Ordering::Acquire)!=255 }
+pub fn follows_input() -> bool {
+    LAST.load(std::sync::atomic::Ordering::Acquire) != 255
+}
 pub fn note_input(style: InputStyle) {
-    if follows_input() && LAST.swap(style as u8,std::sync::atomic::Ordering::Relaxed)!=style as u8 {
-        tracing::info!(?style,"prompts: active input device changed");
+    if follows_input()
+        && LAST.swap(style as u8, std::sync::atomic::Ordering::Relaxed) != style as u8
+    {
+        tracing::info!(?style, "prompts: active input device changed");
     }
 }
 pub fn input_style() -> Option<Style> {
-    match LAST.load(std::sync::atomic::Ordering::Acquire) { 1=>Some(Style::KeyCaps),2=>Some(Style::PlayStation),_=>None }
+    match LAST.load(std::sync::atomic::Ordering::Acquire) {
+        1 => Some(Style::KeyCaps),
+        2 => Some(Style::PlayStation),
+        _ => None,
+    }
 }

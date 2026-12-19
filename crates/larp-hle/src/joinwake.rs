@@ -116,7 +116,9 @@ fn tsc() -> u64 {
 }
 
 fn below_normal() {
-    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+    };
     // SAFETY: the pseudo handle of this thread.
     unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
 }
@@ -388,87 +390,86 @@ fn entered(graph: u64, ret_off: u64, count: u32, nodes: u32, t: u64) {
     }
     let m = mode();
     // Our part, guarded; the title's wake loop is called outside the guard.
-    let plan: [(usize, u32); 3] =
-        guard(|| {
-            C.joins.fetch_add(1, Relaxed);
-            if OPEN.try_with(|o| o.get().0).unwrap_or(0) != 0 {
-                C.nested.fetch_add(1, Relaxed);
+    let plan: [(usize, u32); 3] = guard(|| {
+        C.joins.fetch_add(1, Relaxed);
+        if OPEN.try_with(|o| o.get().0).unwrap_or(0) != 0 {
+            C.nested.fetch_add(1, Relaxed);
+        }
+        let mut plan = [(0usize, 0u32); 3];
+        let s: [Option<PoolState>; 2] = [state(0), state(1)];
+        for i in 0..2 {
+            if s[i].is_some() {
+                SEEN_MADE[i].store(true, Relaxed);
+            } else if SEEN_MADE[i].load(Relaxed) {
+                C.bad_pool.fetch_add(1, Relaxed);
             }
-            let mut plan = [(0usize, 0u32); 3];
-            let s: [Option<PoolState>; 2] = [state(0), state(1)];
-            for i in 0..2 {
-                if s[i].is_some() {
-                    SEEN_MADE[i].store(true, Relaxed);
-                } else if SEEN_MADE[i].load(Relaxed) {
-                    C.bad_pool.fetch_add(1, Relaxed);
+        }
+        if s[0].is_some_and(|p| p.queued > 0) {
+            C.queued0.fetch_add(1, Relaxed);
+        }
+        if s.iter().flatten().any(|p| p.queued > 0) {
+            C.queued_any.fetch_add(1, Relaxed);
+        }
+        if s.iter().flatten().any(|p| p.queued > 0 && p.busy < p.n) {
+            C.could_help.fetch_add(1, Relaxed);
+        }
+        // What `1` asks for: busy + queued, at most the workers.
+        for i in 0..2 {
+            if let Some(p) = s[i] {
+                let ask = match m {
+                    Mode::All => p.n,
+                    _ => (p.busy + p.queued).min(p.n),
+                };
+                let wake = ask.saturating_sub(p.busy);
+                if m == Mode::Report {
+                    C.would_wake.fetch_add(
+                        u64::from((p.busy + p.queued).min(p.n).saturating_sub(p.busy)),
+                        Relaxed,
+                    );
+                } else if wake > 0 {
+                    plan[i] = (pool_addr(i), ask);
+                    C.woken[i].fetch_add(u64::from(wake), Relaxed);
                 }
             }
-            if s[0].is_some_and(|p| p.queued > 0) {
-                C.queued0.fetch_add(1, Relaxed);
-            }
-            if s.iter().flatten().any(|p| p.queued > 0) {
-                C.queued_any.fetch_add(1, Relaxed);
-            }
-            if s.iter().flatten().any(|p| p.queued > 0 && p.busy < p.n) {
-                C.could_help.fetch_add(1, Relaxed);
-            }
-            // What `1` asks for: busy + queued, at most the workers.
-            for i in 0..2 {
-                if let Some(p) = s[i] {
-                    let ask = match m {
-                        Mode::All => p.n,
-                        _ => (p.busy + p.queued).min(p.n),
-                    };
-                    let wake = ask.saturating_sub(p.busy);
-                    if m == Mode::Report {
-                        C.would_wake.fetch_add(
-                            u64::from((p.busy + p.queued).min(p.n).saturating_sub(p.busy)),
-                            Relaxed,
-                        );
-                    } else if wake > 0 {
-                        plan[i] = (pool_addr(i), ask);
-                        C.woken[i].fetch_add(u64::from(wake), Relaxed);
-                    }
-                }
-            }
-            // Pool 0's demand above its workers, to its linked pool (as the
-            // title's signal spills it).
-            if m == Mode::Queued
-                && let Some(p) = s[0]
-            {
-                let excess = (p.busy + p.queued).saturating_sub(p.n);
-                if excess > 0 {
-                    // SAFETY: pool 0's object (made, checked by `state`).
-                    let link = unsafe { ((pool_addr(0) + 0x28) as *const usize).read_volatile() };
-                    if link != 0 {
-                        match (0..4).find(|&k| pool_addr(k) == link) {
-                            Some(k) if k != 0 => {
-                                if let Some(q) = state(k) {
-                                    let ask = (q.busy + excess).min(q.n);
-                                    let wake = ask.saturating_sub(q.busy);
-                                    if wake > 0 {
-                                        // Pool 1's own entry may already ask; take the larger.
-                                        if k == 1 && plan[1].0 != 0 {
-                                            plan[1].1 = plan[1].1.max(ask);
-                                        } else {
-                                            plan[2] = (link, ask);
-                                        }
-                                        C.woken_spill.fetch_add(u64::from(wake), Relaxed);
+        }
+        // Pool 0's demand above its workers, to its linked pool (as the
+        // title's signal spills it).
+        if m == Mode::Queued
+            && let Some(p) = s[0]
+        {
+            let excess = (p.busy + p.queued).saturating_sub(p.n);
+            if excess > 0 {
+                // SAFETY: pool 0's object (made, checked by `state`).
+                let link = unsafe { ((pool_addr(0) + 0x28) as *const usize).read_volatile() };
+                if link != 0 {
+                    match (0..4).find(|&k| pool_addr(k) == link) {
+                        Some(k) if k != 0 => {
+                            if let Some(q) = state(k) {
+                                let ask = (q.busy + excess).min(q.n);
+                                let wake = ask.saturating_sub(q.busy);
+                                if wake > 0 {
+                                    // Pool 1's own entry may already ask; take the larger.
+                                    if k == 1 && plan[1].0 != 0 {
+                                        plan[1].1 = plan[1].1.max(ask);
+                                    } else {
+                                        plan[2] = (link, ask);
                                     }
-                                } else {
-                                    C.bad_pool.fetch_add(1, Relaxed);
+                                    C.woken_spill.fetch_add(u64::from(wake), Relaxed);
                                 }
+                            } else {
+                                C.bad_pool.fetch_add(1, Relaxed);
                             }
-                            Some(_) => {}
-                            None => {
-                                C.bad_link.fetch_add(1, Relaxed);
-                            }
+                        }
+                        Some(_) => {}
+                        None => {
+                            C.bad_link.fetch_add(1, Relaxed);
                         }
                     }
                 }
             }
-            plan
-        });
+        }
+        plan
+    });
     let mut woke = 0u64;
     if m.wakes() {
         for &(pool, ask) in plan.iter().filter(|p| p.0 != 0) {
@@ -628,7 +629,9 @@ unsafe fn setup(base: usize, mut mode: Mode) -> bool {
                     .map(|(a, b)| a.wrapping_sub(*b))
                     .collect();
                 before = now;
-                if std::panic::catch_unwind(|| line(&d, ": 30 s", Some(C.longest.swap(0, Relaxed)))).is_err() {
+                if std::panic::catch_unwind(|| line(&d, ": 30 s", Some(C.longest.swap(0, Relaxed))))
+                    .is_err()
+                {
                     return;
                 }
             }
@@ -721,9 +724,19 @@ unsafe extern "C" fn wait_entered(regs: *mut Regs) {
     }
     // SAFETY: the graph the title is about to read +0x48 of; +0xb0 is in
     // the same object (graphs are 0x5b8 bytes and more).
-    let (count, nodes) =
-        unsafe { (((graph + 0x48) as *const u32).read_volatile(), ((graph + 0xb0) as *const u32).read_volatile()) };
-    entered(graph, ret.wrapping_sub(BASE.load(Relaxed) as u64), count, nodes, t);
+    let (count, nodes) = unsafe {
+        (
+            ((graph + 0x48) as *const u32).read_volatile(),
+            ((graph + 0xb0) as *const u32).read_volatile(),
+        )
+    };
+    entered(
+        graph,
+        ret.wrapping_sub(BASE.load(Relaxed) as u64),
+        count,
+        nodes,
+        t,
+    );
 }
 
 /// Places the hooks if `LARP_JOIN_WAKE` asks for it; only for the known
@@ -737,12 +750,17 @@ pub unsafe fn install(blake3_hex: &str, base: usize) {
         return;
     }
     if !blake3_hex.eq_ignore_ascii_case(KNOWN_BLAKE3) {
-        tracing::warn!("join wake (LARP_JOIN_WAKE): the image is not the known build's; nothing placed");
+        tracing::warn!(
+            "join wake (LARP_JOIN_WAKE): the image is not the known build's; nothing placed"
+        );
         return;
     }
     let (t0, i0) = (tsc(), Instant::now());
     std::thread::sleep(Duration::from_millis(20));
-    TPMS.store((tsc().wrapping_sub(t0) * 1000 / (i0.elapsed().as_micros() as u64).max(1)).max(1), Relaxed);
+    TPMS.store(
+        (tsc().wrapping_sub(t0) * 1000 / (i0.elapsed().as_micros() as u64).max(1)).max(1),
+        Relaxed,
+    );
     // SAFETY: the caller's promise; the bytes are compared first.
     unsafe {
         if !verify_pools(base) {
@@ -752,7 +770,9 @@ pub unsafe fn install(blake3_hex: &str, base: usize) {
             Ok(_) => {
                 setup(base, mode);
             }
-            Err(e) => tracing::warn!("join wake (LARP_JOIN_WAKE): refused: the join's entry is not hooked ({e}); nothing placed"),
+            Err(e) => tracing::warn!(
+                "join wake (LARP_JOIN_WAKE): refused: the join's entry is not hooked ({e}); nothing placed"
+            ),
         }
     }
 }

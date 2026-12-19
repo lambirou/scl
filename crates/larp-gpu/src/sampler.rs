@@ -31,7 +31,9 @@ fn mip_bias_offset() -> f32 {
             },
         }
     });
-    let Some(ratio) = crate::dlss::render_ratio() else { return 0.0 };
+    let Some(ratio) = crate::dlss::render_ratio() else {
+        return 0.0;
+    };
     match mode {
         MipBias::Auto => ratio.log2() - 1.0,
         MipBias::AutoSoft => ratio.log2(),
@@ -123,10 +125,16 @@ impl Fields {
 fn secondary_bias_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let off = std::env::var("LARP_SECONDARY_BIAS")
-            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"));
+        let off = std::env::var("LARP_SECONDARY_BIAS").is_ok_and(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "0" | "off" | "false" | "no"
+            )
+        });
         if off {
-            tracing::info!("samplers: the title's secondary level bias is left out (LARP_SECONDARY_BIAS=0)");
+            tracing::info!(
+                "samplers: the title's secondary level bias is left out (LARP_SECONDARY_BIAS=0)"
+            );
         }
         !off
     })
@@ -141,14 +149,23 @@ fn note_bias(first: f32, second: f32, bias: f32) {
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     if seen.len() < 16 && !seen.contains(&key) {
         seen.push(key);
-        tracing::info!(first, second, host = bias, "samplers: the title's level bias (its upscaler's is the second)");
+        tracing::info!(
+            first,
+            second,
+            host = bias,
+            "samplers: the title's level bias (its upscaler's is the second)"
+        );
     }
 }
 
 /// The title's level bias as the host takes it: words 11 and 12 (see
 /// [`level_bias`]), the second left out under `LARP_SECONDARY_BIAS=0`.
 pub(crate) fn title_bias(words: &[u32; 27]) -> f32 {
-    let second = if secondary_bias_on() { f32::from_bits(words[12]) } else { 0.0 };
+    let second = if secondary_bias_on() {
+        f32::from_bits(words[12])
+    } else {
+        0.0
+    };
     level_bias(f32::from_bits(words[11]), second)
 }
 
@@ -222,12 +239,22 @@ mod tests {
         assert_eq!(linear.host(offset).MipLODBias, -1.0);
         assert_eq!(Fields { min: 3, ..linear }.host(offset).MipLODBias, -1.0);
         for excluded in [
-            Fields { compare: 2, ..linear },
+            Fields {
+                compare: 2,
+                ..linear
+            },
             Fields { mode: 1, ..linear },
             Fields { mode: 2, ..linear },
             Fields { mip: 0, ..linear },
-            Fields { max_lod: 0.0, ..linear },
-            Fields { mag: 0, min: 0, ..linear },
+            Fields {
+                max_lod: 0.0,
+                ..linear
+            },
+            Fields {
+                mag: 0,
+                min: 0,
+                ..linear
+            },
         ] {
             assert_eq!(excluded.host(offset).MipLODBias, linear.bias);
         }

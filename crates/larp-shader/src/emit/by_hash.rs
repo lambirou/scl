@@ -387,16 +387,19 @@ fn lowering_of(h: u64) -> Lowering {
 /// keeping R32_UINT on NVIDIA lost shadows on RTX 5060, while AMD needs it.
 pub fn classifier_uint() -> bool {
     static ASKED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
-    let asked = *ASKED.get_or_init(|| {
-        classifier_override(std::env::var("LARP_CLASSIFIER_UINT").ok().as_deref())
-    });
+    let asked = *ASKED
+        .get_or_init(|| classifier_override(std::env::var("LARP_CLASSIFIER_UINT").ok().as_deref()));
     asked.unwrap_or_else(super::host_is_amd_now)
 }
 
 fn classifier_override(value: Option<&str>) -> Option<bool> {
     match value?.trim() {
-        s if s == "1" || s.eq_ignore_ascii_case("on") || s.eq_ignore_ascii_case("true") => Some(true),
-        s if s == "0" || s.eq_ignore_ascii_case("off") || s.eq_ignore_ascii_case("false") => Some(false),
+        s if s == "1" || s.eq_ignore_ascii_case("on") || s.eq_ignore_ascii_case("true") => {
+            Some(true)
+        }
+        s if s == "0" || s.eq_ignore_ascii_case("off") || s.eq_ignore_ascii_case("false") => {
+            Some(false)
+        }
         _ => None,
     }
 }
@@ -407,8 +410,12 @@ fn classifier_uint_with(amd: bool, value: Option<&str>) -> bool {
 }
 
 fn classifier_flags(hash: u64, enabled: bool) -> Option<(u8, u32)> {
-    (enabled && matches!(hash, 0x9991e29feaa26e3e | 0x67353810417f6c19 | 0x4e9b58cc637d9272))
-        .then_some((4, 480))
+    (enabled
+        && matches!(
+            hash,
+            0x9991e29feaa26e3e | 0x67353810417f6c19 | 0x4e9b58cc637d9272
+        ))
+    .then_some((4, 480))
 }
 
 #[test]
@@ -552,7 +559,14 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
     // (`NativeProgram::patched_code`), on this host
     let program = super::translated_program(&c).ok();
     for rule in program.iter().flat_map(|p| code_rules(&p.code)) {
-        let Code { len, fnv, from, to, words, every_host } = rule;
+        let Code {
+            len,
+            fnv,
+            from,
+            to,
+            words,
+            every_host,
+        } = rule;
         f.u64(1);
         f.usize(*len);
         f.u64(*fnv);
@@ -565,7 +579,10 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
     // [`TABLE`], by the code's key
     let r = rules(&c);
     if r != Rules::default() {
-        let Rules { swizzle_exec, unread } = r;
+        let Rules {
+            swizzle_exec,
+            unread,
+        } = r;
         f.u64(2);
         f.bool(swizzle_exec);
         f.list(unread, |f, u| {
@@ -592,8 +609,16 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
     let l = lowering_of(h);
     if l != Lowering::default() {
         let Lowering {
-            alike, halves, batch, counted, chosen_samplers, own_barriers, ordered_views, exchanged_adds,
-            bounded_scalar_reads, uint_buffer,
+            alike,
+            halves,
+            batch,
+            counted,
+            chosen_samplers,
+            own_barriers,
+            ordered_views,
+            exchanged_adds,
+            bounded_scalar_reads,
+            uint_buffer,
         } = l;
         f.u64(4);
         for on in [alike, halves, batch, counted, chosen_samplers] {
@@ -635,15 +660,18 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
     }
     // (tag 7)
     any |= super::sites::feed(h, &mut f);
-    if any { *f.0.finalize().as_bytes() } else { NO_RULES }
+    if any {
+        *f.0.finalize().as_bytes()
+    } else {
+        NO_RULES
+    }
 }
 
 // CS_TemporalResolve2_Water uses two five-tap searches when its depth-guided
 // samples fail. Only these ten radiance loads omit the producers' ray-ID check.
 const WATER_RESOLVE: u64 = 0x9a33_a94e_2820_9a2f;
 const WATER_FALLBACK_LOADS: &[usize] = &[
-    0x12244, 0x12294, 0x122d0, 0x12314, 0x1236c,
-    0x1246c, 0x124bc, 0x124f8, 0x1253c, 0x12594,
+    0x12244, 0x12294, 0x122d0, 0x12314, 0x1236c, 0x1246c, 0x124bc, 0x124f8, 0x1253c, 0x12594,
 ];
 
 pub(super) fn water_fallback_load(hash: u64, offset: usize) -> bool {
@@ -834,7 +862,10 @@ mod loops_open_tests {
     #[test]
     fn bounded_scalar_reads_name_the_decoration_blur_only() {
         for h in [0xfd67_a8f1_ed9d_bd52, 0x99c7_7b68_6a2d_332c] {
-            let on = Lowering { bounded_scalar_reads: true, ..Lowering::default() };
+            let on = Lowering {
+                bounded_scalar_reads: true,
+                ..Lowering::default()
+            };
             assert_eq!(lowering_of(h), on, "{h:016x}");
         }
         assert!(!lowering_of(0xfd67_a8f1_ed9d_bd53).bounded_scalar_reads);
@@ -849,19 +880,32 @@ mod tiled_shadow_tests {
     #[test]
     fn tiled_shadows_keep_distinct_routes_and_guarded_fallbacks() {
         let paired = [
-            0xab5455fc6abb804f, 0x31d703207b51549a, 0x1d44a723bdebbf27,
-            0x65de113e23fa4fdd, 0x466ec41d3f9d24c0, 0x56f3bf2d9388e5a7,
-            0x240cb516c1af0bc3, 0xb4b0427232707598, 0xabd7a22106898c66,
-            0xd7db57731ada919b, 0x804b342cb4b9d1e9, // existing MiscCB route
+            0xab5455fc6abb804f,
+            0x31d703207b51549a,
+            0x1d44a723bdebbf27,
+            0x65de113e23fa4fdd,
+            0x466ec41d3f9d24c0,
+            0x56f3bf2d9388e5a7,
+            0x240cb516c1af0bc3,
+            0xb4b0427232707598,
+            0xabd7a22106898c66,
+            0xd7db57731ada919b,
+            0x804b342cb4b9d1e9, // existing MiscCB route
         ];
         for h in paired {
             assert_eq!(super::rule_of(h), Some(super::Rule::LanePairs), "{h:016x}");
             assert!(stripped_gone_of(h), "missing guarded fallback: {h:016x}");
         }
         // The six #432 routes, plus the translated fallback for plain Cascades.
-        for h in [0xf133e35efed2a48a, 0x20b78ee12ecdb57d, 0xce79e9eba7ae0348,
-                  0xfa0bd10a35bfef3c, 0x922e1d0ee1e19a85, 0xbe6ce5d849d51127,
-                  0x191ecaed66eea3b1] {
+        for h in [
+            0xf133e35efed2a48a,
+            0x20b78ee12ecdb57d,
+            0xce79e9eba7ae0348,
+            0xfa0bd10a35bfef3c,
+            0x922e1d0ee1e19a85,
+            0xbe6ce5d849d51127,
+            0x191ecaed66eea3b1,
+        ] {
             assert_eq!(super::rule_of(h), None, "{h:016x}");
             assert!(stripped_gone_of(h), "missing guarded form: {h:016x}");
         }

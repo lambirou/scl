@@ -22,7 +22,9 @@ use std::sync::{Mutex, OnceLock};
 use larp_shader::emit::StaticSampler;
 use windows::Win32::Graphics::Direct3D::ID3DBlob;
 use windows::Win32::Graphics::Direct3D12::*;
-use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, IDXGIAdapter1, IDXGIFactory4};
+use windows::Win32::Graphics::Dxgi::{
+    CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, IDXGIAdapter1, IDXGIFactory4,
+};
 
 /// Filter, the three address modes, LOD bias (bits), anisotropy, comparison,
 /// border, least and greatest LOD (bits).
@@ -50,9 +52,13 @@ const TITLE: [Words; 27] = [
     [0x14, 0x4, 0x4, 0x4, 0x0, 0x1, 0x1, 0x0, 0x0, 0x41400000],
     [0x55, 0x3, 0x3, 0x3, 0x0, 0x4, 0x1, 0x0, 0x0, 0x41400000],
     [0x55, 0x3, 0x3, 0x3, 0x0, 0x8, 0x1, 0x0, 0x0, 0x41400000],
-    [0x55, 0x1, 0x1, 0x1, 0xbfc00000, 0x2, 0x1, 0x0, 0x0, 0x41400000],
+    [
+        0x55, 0x1, 0x1, 0x1, 0xbfc00000, 0x2, 0x1, 0x0, 0x0, 0x41400000,
+    ],
     [0x15, 0x4, 0x4, 0x4, 0x0, 0x1, 0x1, 0x2, 0x0, 0x41400000],
-    [0x15, 0x1, 0x1, 0x1, 0xbf000000, 0x1, 0x1, 0x0, 0x0, 0x41400000],
+    [
+        0x15, 0x1, 0x1, 0x1, 0xbf000000, 0x1, 0x1, 0x0, 0x0, 0x41400000,
+    ],
     [0x15, 0x3, 0x4, 0x1, 0x0, 0x1, 0x1, 0x0, 0x0, 0x41400000],
     [0x15, 0x4, 0x4, 0x1, 0x0, 0x1, 0x1, 0x0, 0x0, 0x41400000],
     [0x0, 0x4, 0x4, 0x1, 0x0, 0x1, 0x1, 0x0, 0x0, 0x41400000],
@@ -93,13 +99,22 @@ pub(crate) fn prime(device: &ID3D12Device) {
             Ok(root) => roots.push(root),
             Err(e) => {
                 tracing::warn!(error = %e, sampler = ?w, "static samplers: one was refused, pipelines with any are not kept");
-                let _ = MADE.set(Mutex::new(Made { samplers: Vec::new(), _roots: roots }));
+                let _ = MADE.set(Mutex::new(Made {
+                    samplers: Vec::new(),
+                    _roots: roots,
+                }));
                 return;
             }
         }
     }
-    tracing::info!(samplers = roots.len(), "static samplers: made first, in a fixed order (NVIDIA)");
-    let _ = MADE.set(Mutex::new(Made { samplers: TITLE.to_vec(), _roots: roots }));
+    tracing::info!(
+        samplers = roots.len(),
+        "static samplers: made first, in a fixed order (NVIDIA)"
+    );
+    let _ = MADE.set(Mutex::new(Made {
+        samplers: TITLE.to_vec(),
+        _roots: roots,
+    }));
 }
 
 /// What the name of a blob takes besides its root signature: the places of
@@ -122,7 +137,11 @@ fn anisotropic(filter: u32) -> bool {
 /// The level a static sampler filters at on the host (`LARP_ANISOTROPY`
 /// raises the anisotropic ones).
 pub(crate) fn host_anisotropy(filter: u32, level: u32) -> u32 {
-    crate::sampler::raised(level, anisotropic(filter), crate::sampler::anisotropy_floor())
+    crate::sampler::raised(
+        level,
+        anisotropic(filter),
+        crate::sampler::anisotropy_floor(),
+    )
 }
 
 /// What a blob's name takes when `LARP_ANISOTROPY` changes one of its
@@ -130,9 +149,9 @@ pub(crate) fn host_anisotropy(filter: u32, level: u32) -> u32 {
 /// saved blob is another file, and the blobs saved without the switch stay
 /// good for a start without it. Empty when nothing changes.
 fn raised_tag(samplers: &[StaticSampler], floor: Option<u32>) -> Vec<u8> {
-    let changed = samplers
-        .iter()
-        .any(|s| crate::sampler::raised(s.max_anisotropy, anisotropic(s.filter), floor) != s.max_anisotropy);
+    let changed = samplers.iter().any(|s| {
+        crate::sampler::raised(s.max_anisotropy, anisotropic(s.filter), floor) != s.max_anisotropy
+    });
     match floor {
         Some(n) if changed => [b"anisotropy at least".as_slice(), &n.to_le_bytes()].concat(),
         _ => Vec::new(),
@@ -145,7 +164,10 @@ fn ordered_places(device: &ID3D12Device, samplers: &[StaticSampler]) -> Vec<u8> 
         return Vec::new();
     };
     let mut made = made.lock().unwrap_or_else(|e| e.into_inner());
-    let Made { samplers: list, _roots: roots } = &mut *made;
+    let Made {
+        samplers: list,
+        _roots: roots,
+    } = &mut *made;
     places_in(
         list,
         samplers,
@@ -226,7 +248,10 @@ fn encode(places: &[(u32, Option<u128>)]) -> Vec<u8> {
 
 fn run() -> u128 {
     static RUN: OnceLock<u128> = OnceLock::new();
-    *RUN.get_or_init(|| std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_nanos()) ^ u128::from(std::process::id()) << 96)
+    *RUN.get_or_init(|| {
+        std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_nanos())
+            ^ u128::from(std::process::id()) << 96
+    })
 }
 
 fn nvidia(device: &ID3D12Device) -> bool {
@@ -271,14 +296,19 @@ fn root_with(device: &ID3D12Device, w: &Words) -> windows::core::Result<ID3D12Ro
         RegisterSpace: 0,
         ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
     };
-    let desc = D3D12_ROOT_SIGNATURE_DESC { NumStaticSamplers: 1, pStaticSamplers: &sampler, ..Default::default() };
+    let desc = D3D12_ROOT_SIGNATURE_DESC {
+        NumStaticSamplers: 1,
+        pStaticSamplers: &sampler,
+        ..Default::default()
+    };
     // SAFETY: the description points at `sampler`, which lives through the
     // call; the blob is read before it is released.
     unsafe {
         let mut blob: Option<ID3DBlob> = None;
         D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &mut blob, None)?;
         let blob = blob.ok_or_else(windows::core::Error::empty)?;
-        let bytes = std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize());
+        let bytes =
+            std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize());
         device.CreateRootSignature(0, bytes)
     }
 }
@@ -310,7 +340,9 @@ mod tests {
     fn places_lookup_encodes_title_and_unlisted_with_generation() {
         use std::cell::Cell;
         let root = b"a serialized root signature".as_slice();
-        let named = |places: &[u8]| super::super::blobs::name("compute", &[root, places].concat(), &[b"code"], "");
+        let named = |places: &[u8]| {
+            super::super::blobs::name("compute", &[root, places].concat(), &[b"code"], "")
+        };
         let tag = |places: &[u32]| {
             let mut bytes = b"sampler places".to_vec();
             bytes.extend(GENERATION.to_le_bytes());
@@ -327,25 +359,46 @@ mod tests {
         let mut made = TITLE.to_vec();
 
         for (i, w) in TITLE.iter().enumerate() {
-            let now = places_in(&mut made, &[sampler(w)], run, |_| made_now.set(made_now.get() + 1));
+            let now = places_in(&mut made, &[sampler(w)], run, |_| {
+                made_now.set(made_now.get() + 1)
+            });
             assert_eq!(now, tag(&[i as u32]));
         }
-        let two = places_in(&mut made, &[sampler(&TITLE[3]), sampler(&TITLE[5])], run, |_| unreachable!());
+        let two = places_in(
+            &mut made,
+            &[sampler(&TITLE[3]), sampler(&TITLE[5])],
+            run,
+            |_| unreachable!(),
+        );
         assert_eq!(two, tag(&[3, 5]));
-        assert_eq!((runs.get(), made_now.get(), made.len()), (0, 0, TITLE.len()));
+        assert_eq!(
+            (runs.get(), made_now.get(), made.len()),
+            (0, 0, TITLE.len())
+        );
 
         let mut other = TITLE[0];
         other[4] = 0.25f32.to_bits();
-        let first = places_in(&mut made, &[sampler(&TITLE[2]), sampler(&other)], run, |w| {
-            assert_eq!(*w, other);
-            made_now.set(made_now.get() + 1);
-        });
+        let first = places_in(
+            &mut made,
+            &[sampler(&TITLE[2]), sampler(&other)],
+            run,
+            |w| {
+                assert_eq!(*w, other);
+                made_now.set(made_now.get() + 1);
+            },
+        );
         let mut own = tag(&[2, TITLE.len() as u32]);
         own.extend(run_id.to_le_bytes());
         assert_eq!(first, own);
-        assert_eq!((runs.get(), made_now.get(), made.len(), made[TITLE.len()]), (1, 1, TITLE.len() + 1, other));
+        assert_eq!(
+            (runs.get(), made_now.get(), made.len(), made[TITLE.len()]),
+            (1, 1, TITLE.len() + 1, other)
+        );
         assert!(places_in(&mut made, &[], run, |_| unreachable!()).is_empty());
-        assert_eq!(named(&[]), super::super::blobs::name("compute", root, &[b"code"], ""));
+        assert_eq!(
+            named(&[]),
+            super::super::blobs::name("compute", root, &[b"code"], "")
+        );
     }
 }
 
@@ -368,14 +421,30 @@ mod anisotropy_tests {
 
     #[test]
     fn a_raised_sampler_names_another_blob_and_an_unchanged_one_does_not() {
-        let four = || TITLE.iter().find(|w| anisotropic(w[0]) && w[5] == 4).map(sampler).expect("a 4x sampler");
-        let linear = || TITLE.iter().find(|w| !anisotropic(w[0])).map(sampler).expect("a linear sampler");
+        let four = || {
+            TITLE
+                .iter()
+                .find(|w| anisotropic(w[0]) && w[5] == 4)
+                .map(sampler)
+                .expect("a 4x sampler")
+        };
+        let linear = || {
+            TITLE
+                .iter()
+                .find(|w| !anisotropic(w[0]))
+                .map(sampler)
+                .expect("a linear sampler")
+        };
         assert!(raised_tag(&[four(), linear()], None).is_empty());
         assert!(raised_tag(&[linear()], Some(16)).is_empty());
         let tag = raised_tag(&[linear(), four()], Some(16));
         assert!(!tag.is_empty() && tag != raised_tag(&[four()], Some(8)));
         assert!(raised_tag(&[four()], Some(4)).is_empty());
-        let mut levels: Vec<u32> = TITLE.iter().filter(|w| anisotropic(w[0])).map(|w| w[5]).collect();
+        let mut levels: Vec<u32> = TITLE
+            .iter()
+            .filter(|w| anisotropic(w[0]))
+            .map(|w| w[5])
+            .collect();
         levels.sort_unstable();
         assert_eq!(levels, vec![2, 4, 4, 4, 8]);
     }

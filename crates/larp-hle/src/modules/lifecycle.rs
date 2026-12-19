@@ -38,12 +38,22 @@ struct Notifications {
 }
 impl Notifications {
     const fn new() -> Self {
-        Self { subscribers: Mutex::new(Subscribers { entries: Vec::new(), running: Vec::new() }), done: Condvar::new() }
+        Self {
+            subscribers: Mutex::new(Subscribers {
+                entries: Vec::new(),
+                running: Vec::new(),
+            }),
+            done: Condvar::new(),
+        }
     }
 
     fn register(&self, routine: Option<Routine>, context: *mut c_void, out: *mut usize) -> u32 {
-        let Some(routine) = routine else { return ERROR_INVALID_PARAMETER };
-        if out.is_null() { return ERROR_INVALID_PARAMETER; }
+        let Some(routine) = routine else {
+            return ERROR_INVALID_PARAMETER;
+        };
+        if out.is_null() {
+            return ERROR_INVALID_PARAMETER;
+        }
         static NEXT: AtomicUsize = AtomicUsize::new(1);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let mut state = self.subscribers.lock().unwrap_or_else(|e| e.into_inner());
@@ -63,16 +73,28 @@ impl Notifications {
     }
 
     fn notify(&self) {
-        let ids: Vec<_> = self.subscribers.lock().unwrap_or_else(|e| e.into_inner()).entries.iter().map(|e| e.0).collect();
+        let ids: Vec<_> = self
+            .subscribers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entries
+            .iter()
+            .map(|e| e.0)
+            .collect();
         let me = std::thread::current().id();
         for id in ids {
             let mut state = self.subscribers.lock().unwrap_or_else(|e| e.into_inner());
-            let Some((_, routine, context)) = state.entries.iter().find(|e| e.0 == id).copied() else { continue };
+            let Some((_, routine, context)) = state.entries.iter().find(|e| e.0 == id).copied()
+            else {
+                continue;
+            };
             state.running.push((id, me));
             drop(state);
             routine(1, context as *mut c_void);
             let mut state = self.subscribers.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(i) = state.running.iter().rposition(|v| *v == (id, me)) { state.running.swap_remove(i); }
+            if let Some(i) = state.running.iter().rposition(|v| *v == (id, me)) {
+                state.running.swap_remove(i);
+            }
             drop(state);
             self.done.notify_all();
         }
@@ -93,7 +115,11 @@ mod suspend_tests {
 
     #[test]
     fn constrain_precedes_quiesce_and_can_cancel_a_later_callback() {
-        struct State { suspend: Notifications, cancel: usize, calls: Mutex<Vec<u8>> }
+        struct State {
+            suspend: Notifications,
+            cancel: usize,
+            calls: Mutex<Vec<u8>>,
+        }
         extern "system" fn prepare(flag: u8, ctx: *mut c_void) {
             // SAFETY: these callbacks run on this test's thread while the state lives.
             let s = unsafe { &*ctx.cast::<State>() };
@@ -102,9 +128,17 @@ mod suspend_tests {
         }
         extern "system" fn save(flag: u8, ctx: *mut c_void) {
             // SAFETY: same caller-owned test context as `prepare`.
-            unsafe { &*ctx.cast::<State>() }.calls.lock().unwrap().push(1 + flag);
+            unsafe { &*ctx.cast::<State>() }
+                .calls
+                .lock()
+                .unwrap()
+                .push(1 + flag);
         }
-        let mut s = State { suspend: Notifications::new(), cancel: 0, calls: Default::default() };
+        let mut s = State {
+            suspend: Notifications::new(),
+            cancel: 0,
+            calls: Default::default(),
+        };
         let ctx = std::ptr::from_mut(&mut s).cast();
         let constrained = Notifications::new();
         let mut id = 0;
@@ -134,7 +168,9 @@ pub extern "system" fn UnregisterAppStateChangeNotification(registration: usize)
 }
 
 pub extern "system" fn RegisterAppConstrainedChangeNotification(
-    routine: Option<Routine>, context: *mut c_void, registration: *mut usize,
+    routine: Option<Routine>,
+    context: *mut c_void,
+    registration: *mut usize,
 ) -> u32 {
     CONSTRAINED.register(routine, context, registration)
 }
@@ -294,7 +330,12 @@ const CURSOR_TIMER: usize = 0x4C52_4355;
 /// still over the picture before its pointer is hidden.
 fn cursor_idle_ms() -> u64 {
     static MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    *MS.get_or_init(|| std::env::var("LARP_CURSOR_IDLE_MS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(3000))
+    *MS.get_or_init(|| {
+        std::env::var("LARP_CURSOR_IDLE_MS")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(3000)
+    })
 }
 
 /// Hides the mouse pointer over the picture once the mouse has stood still
@@ -341,7 +382,8 @@ fn idle_cursor(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> bool
         }
         return false;
     }
-    if !HIDDEN.load(Ordering::Relaxed) && now.saturating_sub(MOVED.load(Ordering::Relaxed)) >= idle {
+    if !HIDDEN.load(Ordering::Relaxed) && now.saturating_sub(MOVED.load(Ordering::Relaxed)) >= idle
+    {
         let mut area = RECT::default();
         let mut corner = POINT::default();
         // SAFETY: plain queries on a live window, and a cursor call on its thread.
@@ -367,7 +409,11 @@ fn idle_cursor(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> bool
 fn detach_ime(hwnd: HWND) {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let enabled = *ENABLED.get_or_init(|| {
-        std::env::var("LARP_IME_DETACH").ok().as_deref().map(str::trim) != Some("0")
+        std::env::var("LARP_IME_DETACH")
+            .ok()
+            .as_deref()
+            .map(str::trim)
+            != Some("0")
     });
     if !enabled || hwnd.is_null() {
         return;
@@ -607,7 +653,8 @@ mod wndproc_tests {
         PAINT_COUNT.store(0, Ordering::SeqCst);
         CUSTOM_COUNT.store(0, Ordering::SeqCst);
 
-        let class_name = CString::new(format!("larp_lifecycle_test_{}", std::process::id())).unwrap();
+        let class_name =
+            CString::new(format!("larp_lifecycle_test_{}", std::process::id())).unwrap();
         // SAFETY: registering a temporary ANSI window class for this test process.
         let instance = unsafe { GetModuleHandleA(std::ptr::null()) };
         let wc = wm::WNDCLASSA {
@@ -617,7 +664,12 @@ mod wndproc_tests {
             ..Default::default()
         };
         let atom = unsafe { wm::RegisterClassA(&wc) };
-        assert_ne!(atom, 0, "RegisterClassA failed: {}", std::io::Error::last_os_error());
+        assert_ne!(
+            atom,
+            0,
+            "RegisterClassA failed: {}",
+            std::io::Error::last_os_error()
+        );
 
         // CreateWindowExA hooks the window via `hook(hwnd)` and produces a
         // Win32 ANSI->Unicode call-proc handle from `GetWindowLongPtrW`.
@@ -635,7 +687,11 @@ mod wndproc_tests {
             instance,
             std::ptr::null(),
         );
-        assert!(!hwnd.is_null(), "CreateWindowExA failed: {}", std::io::Error::last_os_error());
+        assert!(
+            !hwnd.is_null(),
+            "CreateWindowExA failed: {}",
+            std::io::Error::last_os_error()
+        );
 
         // Must not depend on `SetPropW(hwnd, L"larp.wndproc", ...)`.
         // SAFETY: querying property on a live HWND we own.
@@ -651,7 +707,11 @@ mod wndproc_tests {
         assert_eq!(PAINT_COUNT.load(Ordering::SeqCst), 1);
         let mut rect = RECT::default();
         // SAFETY: valid HWND we own.
-        assert_eq!(unsafe { GetUpdateRect(hwnd, &mut rect, 0) }, 0, "update region must be validated");
+        assert_eq!(
+            unsafe { GetUpdateRect(hwnd, &mut rect, 0) },
+            0,
+            "update region must be validated"
+        );
 
         // Custom message reaches the original ANSI procedure.
         // SAFETY: valid HWND we own.
@@ -668,7 +728,10 @@ mod wndproc_tests {
         // SAFETY: valid HWND we own.
         assert_ne!(unsafe { wm::DestroyWindow(hwnd) }, 0);
         assert!(
-            !TITLE_PROCS.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&(hwnd as usize)),
+            !TITLE_PROCS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains_key(&(hwnd as usize)),
             "WM_NCDESTROY must remove the TITLE_PROCS entry"
         );
 

@@ -20,8 +20,8 @@ mod shader;
 mod subrender;
 mod translate;
 mod ultrawide;
-mod ziplogs;
 mod weather;
+mod ziplogs;
 
 use std::path::PathBuf;
 
@@ -358,7 +358,10 @@ pub(crate) fn default_paths(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
         return Ok(paths);
     }
     let game = larp_core::Config::load()?.game_dir;
-    anyhow::ensure!(game.is_some(), "no paths given and LARP_GAME_DIR is not set");
+    anyhow::ensure!(
+        game.is_some(),
+        "no paths given and LARP_GAME_DIR is not set"
+    );
     Ok(game.into_iter().collect())
 }
 

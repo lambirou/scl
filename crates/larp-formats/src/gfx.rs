@@ -416,7 +416,12 @@ impl<'a> Movie<'a> {
         let defined = self
             .tags
             .iter()
-            .filter(|tag| matches!(tag.code, DEFINE_SHAPE_3 | DEFINE_SPRITE | DEFINE_BUTTON | DEFINE_BUTTON_2))
+            .filter(|tag| {
+                matches!(
+                    tag.code,
+                    DEFINE_SHAPE_3 | DEFINE_SPRITE | DEFINE_BUTTON | DEFINE_BUTTON_2
+                )
+            })
             .filter_map(|tag| u16_at(self.bytes.get(tag.body.clone())?, 0));
         let named = self.classes()?.into_iter().map(|(id, _)| id);
         Some(defined.chain(named).max().unwrap_or(0))
@@ -449,7 +454,9 @@ impl<'a> Movie<'a> {
             for tag in tags(body, 4..body.len())? {
                 let at = match tag.code {
                     PLACE_OBJECT => tag.body.start,
-                    PLACE_OBJECT_2 if body.get(tag.body.start)? & PLACE_NAMES_CHARACTER != 0 => tag.body.start + 3,
+                    PLACE_OBJECT_2 if body.get(tag.body.start)? & PLACE_NAMES_CHARACTER != 0 => {
+                        tag.body.start + 3
+                    }
                     PLACE_OBJECT_2 => continue,
                     PLACE_OBJECT_3 | DEFINE_BUTTON | DEFINE_BUTTON_2 => return None,
                     _ => continue,
@@ -467,7 +474,9 @@ impl<'a> Movie<'a> {
                         new
                     }
                 };
-                sprite.get_mut(at..at + 2)?.copy_from_slice(&new.to_le_bytes());
+                sprite
+                    .get_mut(at..at + 2)?
+                    .copy_from_slice(&new.to_le_bytes());
             }
             let id = take()?;
             sprite.get_mut(..2)?.copy_from_slice(&id.to_le_bytes());

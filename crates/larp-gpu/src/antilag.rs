@@ -65,7 +65,14 @@ const MODE_OFF: u32 = 2;
 
 impl ApiDataV1 {
     fn mode(mode: u32) -> ApiDataV1 {
-        ApiDataV1 { size: 32, version: 1, mode, control: std::ptr::null(), control_len: 0, max_fps: 0 }
+        ApiDataV1 {
+            size: 32,
+            version: 1,
+            mode,
+            control: std::ptr::null(),
+            control_len: 0,
+            max_fps: 0,
+        }
     }
 }
 
@@ -100,8 +107,11 @@ struct Context {
     enabled: AtomicBool,
     max_fps: AtomicU32,
 }
-static CONTEXT: Context =
-    Context { api: AtomicPtr::new(std::ptr::null_mut()), enabled: AtomicBool::new(false), max_fps: AtomicU32::new(0) };
+static CONTEXT: Context = Context {
+    api: AtomicPtr::new(std::ptr::null_mut()),
+    enabled: AtomicBool::new(false),
+    max_fps: AtomicU32::new(0),
+};
 
 /// The private data FSR 3.1.1 and later read (`IID_IFfxAntiLag2Data`).
 const IID_FFX_ANTI_LAG2_DATA: GUID = GUID::from_u128(0x5083ae5b_8070_4fca_8ee5_3582dd367d13);
@@ -135,7 +145,13 @@ impl Api {
 
     /// The SDK's `MarkEndOfFrameRendering`: the frame's own work is sent.
     fn end_of_frame(&self) -> HRESULT {
-        let mut data = ApiDataV2 { size: 176, version: 2, flags: END_OF_FRAME, frame: 0, reserved: [0; 19] };
+        let mut data = ApiDataV2 {
+            size: 176,
+            version: 2,
+            flags: END_OF_FRAME,
+            frame: 0,
+            reserved: [0; 19],
+        };
         // SAFETY: as `update`; a version 2 state that lives through the call.
         unsafe {
             let vtbl = *(self.0 as *const *const Vtbl);
@@ -238,7 +254,11 @@ fn fsr_by_amd() -> bool {
 /// with: by the layer's own pacing ([`crate::dlssfg`]) or by Intel's swap
 /// chain. Not AMD's swap chain, which works with it.
 fn fg_enabled() -> bool {
-    pauses(crate::dlssfg::generated_each() != 0, fsr_by_amd(), crate::xefg::presents())
+    pauses(
+        crate::dlssfg::generated_each() != 0,
+        fsr_by_amd(),
+        crate::xefg::presents(),
+    )
 }
 
 fn pauses(generating: bool, by_amd: bool, intel: bool) -> bool {
@@ -327,14 +347,28 @@ pub(crate) fn frame_begins() {
         let hr = if fresh { HRESULT(0) } else { api.update(mode) };
         if hr.is_err() {
             static SAID: std::sync::Once = std::sync::Once::new();
-            SAID.call_once(|| tracing::warn!(?hr, run, "Anti-Lag 2: the driver refused the mode (said once)"));
+            SAID.call_once(|| {
+                tracing::warn!(
+                    ?hr,
+                    run,
+                    "Anti-Lag 2: the driver refused the mode (said once)"
+                )
+            });
             return;
         }
         if given != NONE {
             if wanted != ASKED.load(Relaxed) {
                 tracing::info!(on = run, "Anti-Lag 2 {}", if run { "on" } else { "off" });
             } else {
-                tracing::info!(on = run, "Anti-Lag 2: frame generation {}", if run { "stopped, on again" } else { "started, off" });
+                tracing::info!(
+                    on = run,
+                    "Anti-Lag 2: frame generation {}",
+                    if run {
+                        "stopped, on again"
+                    } else {
+                        "started, off"
+                    }
+                );
             }
         }
         ASKED.store(wanted, Relaxed);
@@ -368,16 +402,26 @@ pub(crate) fn before_present(swap_chain: &windows::Win32::Graphics::Dxgi::IDXGIS
             let _ = api.end_of_frame();
         }
     }
-    let data = FgData { context: &raw const CONTEXT, enabled: on };
+    let data = FgData {
+        context: &raw const CONTEXT,
+        enabled: on,
+    };
     // SAFETY: the swap chain copies the 16 bytes; the context is static.
     let told = unsafe {
-        swap_chain.SetPrivateData(&IID_FFX_ANTI_LAG2_DATA, std::mem::size_of::<FgData>() as u32, (&raw const data).cast())
+        swap_chain.SetPrivateData(
+            &IID_FFX_ANTI_LAG2_DATA,
+            std::mem::size_of::<FgData>() as u32,
+            (&raw const data).cast(),
+        )
     };
     if let Err(e) = &told {
         static SAID: std::sync::Once = std::sync::Once::new();
         SAID.call_once(|| tracing::warn!(error = %e, "Anti-Lag 2: AMD's swap chain did not take the context (said once)"));
     } else if TOLD.swap(on, Relaxed) != on {
-        tracing::info!(on, "Anti-Lag 2: with FSR frame generation through AMD's swap chain");
+        tracing::info!(
+            on,
+            "Anti-Lag 2: with FSR frame generation through AMD's swap chain"
+        );
     }
 }
 
@@ -388,8 +432,12 @@ pub fn menu_status() -> String {
     }
     match API.get() {
         Some(Err(why)) => format!("Not there: {why}."),
-        _ if fg_enabled() => "Paused: it runs with FSR frame generation through AMD's swap chain only.".to_owned(),
-        Some(Ok(_)) if GIVEN.load(Relaxed) == MODE_ON => "On: each frame starts as late as the card allows.".to_owned(),
+        _ if fg_enabled() => {
+            "Paused: it runs with FSR frame generation through AMD's swap chain only.".to_owned()
+        }
+        Some(Ok(_)) if GIVEN.load(Relaxed) == MODE_ON => {
+            "On: each frame starts as late as the card allows.".to_owned()
+        }
         _ => "Taken at the next frame.".to_owned(),
     }
 }
@@ -417,7 +465,10 @@ mod tests {
     fn only_amds_swap_chain_generates_beside_it() {
         assert!(!pauses(false, false, false));
         assert!(!pauses(true, true, false), "FSR through AMD's swap chain");
-        assert!(pauses(true, false, false), "the layer's own pacing, or DLSS");
+        assert!(
+            pauses(true, false, false),
+            "the layer's own pacing, or DLSS"
+        );
         assert!(pauses(false, false, true), "Intel's swap chain");
     }
 

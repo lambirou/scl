@@ -81,7 +81,9 @@ fn mode() -> Mode {
 /// and `auto-soft`. Pass `Some(render_width / display_width)` while an
 /// upscaler is active, or `None` when off.
 pub(crate) fn set_scale(ratio: Option<f32>) {
-    let bits = ratio.filter(|r| r.is_finite() && *r > 0.0).map_or(0, f32::to_bits);
+    let bits = ratio
+        .filter(|r| r.is_finite() && *r > 0.0)
+        .map_or(0, f32::to_bits);
     RENDER_RATIO.store(bits, Relaxed);
 }
 
@@ -133,7 +135,9 @@ enum Verdict {
 fn apply(mut desc: D3D12_SAMPLER_DESC, offset: f32) -> (D3D12_SAMPLER_DESC, Verdict) {
     let filter = desc.Filter.0;
     let reduction = (filter >> 7) & 3;
-    let verdict = if reduction == 1 || desc.ComparisonFunc != D3D12_COMPARISON_FUNC_NEVER {
+    // D3D12 selects comparison sampling through Filter. Ordinary filters can carry
+    // an unused ComparisonFunc, including ALWAYS from CreateSamplerX.
+    let verdict = if reduction == 1 {
         Verdict::Comparison
     } else if reduction != 0 {
         Verdict::Reduction
@@ -144,7 +148,11 @@ fn apply(mut desc: D3D12_SAMPLER_DESC, offset: f32) -> (D3D12_SAMPLER_DESC, Verd
     } else if offset == 0.0 {
         Verdict::Same
     } else {
-        let bias = if desc.MipLODBias.is_nan() { 0.0 } else { desc.MipLODBias };
+        let bias = if desc.MipLODBias.is_nan() {
+            0.0
+        } else {
+            desc.MipLODBias
+        };
         let new = (bias + offset).clamp(D3D12_MIP_LOD_BIAS_MIN, D3D12_MIP_LOD_BIAS_MAX);
         if new == desc.MipLODBias {
             Verdict::Same
@@ -196,7 +204,13 @@ impl Stats {
             .join(", ");
         format!(
             "LARP_MIP_BIAS: {} samplers; the title's own biases {hist}; changed {}, unchanged by the sum {}, kept: comparison {}, min/max {}, flat LOD range {}, point {}",
-            self.total, self.changed, self.same, self.kept[0], self.kept[1], self.kept[2], self.kept[3]
+            self.total,
+            self.changed,
+            self.same,
+            self.kept[0],
+            self.kept[1],
+            self.kept[2],
+            self.kept[3]
         )
     }
 }
@@ -289,7 +303,13 @@ mod tests {
         assert!(close(offset(Mode::AutoSoft, r(720.0, 1440.0)), -1.0));
         assert!(close(offset(Mode::AutoSoft, r(720.0, 2160.0)), -1.585));
         // Without upscaler, or an unusable ratio: nothing.
-        for ratio in [None, Some(0.0), Some(-1.0), Some(f32::NAN), Some(f32::INFINITY)] {
+        for ratio in [
+            None,
+            Some(0.0),
+            Some(-1.0),
+            Some(f32::NAN),
+            Some(f32::INFINITY),
+        ] {
             assert_eq!(offset(Mode::Auto, ratio), 0.0, "{ratio:?}");
             assert_eq!(offset(Mode::AutoSoft, ratio), 0.0, "{ratio:?}");
         }
@@ -319,6 +339,48 @@ mod tests {
     }
 
     #[test]
+    fn normal_filters_ignore_unused_comparison_functions() {
+        // CreateSamplerX maps ALWAYS to an ordinary filter. CreateSampler
+        // can also carry an unused comparison function on a plain filter.
+        for (min, mag) in [(1, 1), (3, 3)] {
+            let plain = desc(|w| (w[1], w[2], w[16]) = (mag, min, 8));
+            assert_eq!(plain.ComparisonFunc, D3D12_COMPARISON_FUNC_ALWAYS);
+            for func in 1..=8 {
+                let mut input = plain;
+                input.ComparisonFunc = D3D12_COMPARISON_FUNC(func);
+                for bias in [-0.5, 0.5] {
+                    let (out, verdict) = apply(input, bias);
+                    assert_eq!(verdict, Verdict::Changed);
+                    assert_eq!(
+                        out,
+                        D3D12_SAMPLER_DESC {
+                            MipLODBias: bias,
+                            ..input
+                        }
+                    );
+                }
+                assert_eq!(apply(input, 0.0).0, input);
+            }
+        }
+    }
+
+    #[test]
+    fn comparison_and_reduction_filters_always_keep_their_bias() {
+        for mode in 0..=2 {
+            let mut input = desc(|w| (w[5], w[11], w[16]) = (mode, 0.25f32.to_bits(), 4));
+            let expected = if mode == 0 {
+                Verdict::Comparison
+            } else {
+                Verdict::Reduction
+            };
+            for func in 1..=8 {
+                input.ComparisonFunc = D3D12_COMPARISON_FUNC(func);
+                assert_eq!(apply(input, -1.0), (input, expected));
+            }
+        }
+    }
+
+    #[test]
     fn the_kinds_kept_keep_the_titles_bias() {
         let bias = 0.25f32.to_bits();
         let kept = |d: D3D12_SAMPLER_DESC, why: Verdict| {
@@ -330,11 +392,20 @@ mod tests {
         kept(desc(|w| (w[11], w[5]) = (bias, 1)), Verdict::Reduction);
         kept(desc(|w| (w[11], w[5]) = (bias, 2)), Verdict::Reduction);
         kept(desc(|w| (w[11], w[3]) = (bias, 0)), Verdict::FlatLod);
-        kept(desc(|w| (w[11], w[9], w[10]) = (bias, 3.0f32.to_bits(), 3.0f32.to_bits())), Verdict::FlatLod);
+        kept(
+            desc(|w| (w[11], w[9], w[10]) = (bias, 3.0f32.to_bits(), 3.0f32.to_bits())),
+            Verdict::FlatLod,
+        );
         kept(desc(|w| (w[11], w[1], w[2]) = (bias, 0, 0)), Verdict::Point);
         // Point magnification alone, or anisotropic, are biased.
-        assert_eq!(apply(desc(|w| (w[11], w[1], w[2]) = (bias, 0, 1)), -2.0).1, Verdict::Changed);
-        assert_eq!(apply(desc(|w| (w[11], w[1], w[2], w[13]) = (bias, 3, 3, 8)), -2.0).1, Verdict::Changed);
+        assert_eq!(
+            apply(desc(|w| (w[11], w[1], w[2]) = (bias, 0, 1)), -2.0).1,
+            Verdict::Changed
+        );
+        assert_eq!(
+            apply(desc(|w| (w[11], w[1], w[2], w[13]) = (bias, 3, 3, 8)), -2.0).1,
+            Verdict::Changed
+        );
     }
 
     /// Off (the default) hands the description back as it came.
@@ -368,7 +439,10 @@ mod tests {
             s.add(own, v);
         }
         assert_eq!(s.buckets, [1, 1, 0, 3, 1, 0, 1]);
-        assert_eq!((s.total, s.changed, s.same, s.kept), (7, 2, 1, [1, 1, 1, 1]));
+        assert_eq!(
+            (s.total, s.changed, s.same, s.kept),
+            (7, 2, 1, [1, 1, 1, 1])
+        );
         assert!(s.summary().contains("7 samplers"));
     }
 

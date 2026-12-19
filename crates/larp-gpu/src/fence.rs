@@ -183,7 +183,9 @@ struct AddressWait {
 }
 
 fn address_wait() -> &'static AddressWait {
-    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
+    use windows_sys::Win32::System::LibraryLoader::{
+        GetModuleHandleW, GetProcAddress, LoadLibraryW,
+    };
 
     static API: std::sync::OnceLock<AddressWait> = std::sync::OnceLock::new();
     API.get_or_init(|| {
@@ -196,7 +198,10 @@ fn address_wait() -> &'static AddressWait {
                 module = LoadLibraryW(name.as_ptr());
             }
             if module.is_null() {
-                return AddressWait { wake: None, wait: None };
+                return AddressWait {
+                    wake: None,
+                    wait: None,
+                };
             }
             type Procedure = unsafe extern "system" fn() -> isize;
             AddressWait {
@@ -223,7 +228,12 @@ pub(crate) fn wake_address(addr: *const c_void) {
 /// `addr` and `cmp` must be valid, readable, and properly aligned for `size`
 /// bytes for the full duration of the call, and `size` must be one of the
 /// widths accepted by `WaitOnAddress` (1, 2, 4, or 8 bytes).
-pub unsafe fn wait_on_address(addr: *const c_void, cmp: *const c_void, size: usize, timeout_ms: u32) -> bool {
+pub unsafe fn wait_on_address(
+    addr: *const c_void,
+    cmp: *const c_void,
+    size: usize,
+    timeout_ms: u32,
+) -> bool {
     if let Some(wait) = address_wait().wait {
         // SAFETY: the caller passes live equally sized values.
         unsafe { wait(addr, cmp, size, timeout_ms) != 0 }
@@ -383,7 +393,14 @@ extern "system" fn set_event_on_completion(this: This, value: u64, event: *mut c
 /// `address` is 8 readable bytes, aligned to 8, for the whole call.
 pub unsafe fn wait_for_change(address: *const c_void, seen: u64, timeout_ms: u32) -> bool {
     // SAFETY: the caller's address; `seen` lives through the call.
-    unsafe { windows_sys::Win32::System::Threading::WaitOnAddress(address, (&raw const seen).cast(), 8, timeout_ms) != 0 }
+    unsafe {
+        windows_sys::Win32::System::Threading::WaitOnAddress(
+            address,
+            (&raw const seen).cast(),
+            8,
+            timeout_ms,
+        ) != 0
+    }
 }
 
 /// Moves the fence to `value` and sets the events that waited for it.
@@ -513,7 +530,10 @@ mod test_hooks {
         }
     }
 
-    fn install(key: &'static LocalKey<RefCell<Option<Hook>>>, f: impl FnMut() + 'static) -> ScopedHook {
+    fn install(
+        key: &'static LocalKey<RefCell<Option<Hook>>>,
+        f: impl FnMut() + 'static,
+    ) -> ScopedHook {
         key.with(|cell| {
             *cell.borrow_mut() = Some(Box::new(f));
         });
@@ -614,8 +634,14 @@ mod tests {
     #[test]
     fn null_event_returns_immediately_when_value_already_reached() {
         let f = TestFence::new(5);
-        assert_eq!(set_event_on_completion(f.ptr(), 5, std::ptr::null_mut()), S_OK);
-        assert_eq!(set_event_on_completion(f.ptr(), 3, std::ptr::null_mut()), S_OK);
+        assert_eq!(
+            set_event_on_completion(f.ptr(), 5, std::ptr::null_mut()),
+            S_OK
+        );
+        assert_eq!(
+            set_event_on_completion(f.ptr(), 3, std::ptr::null_mut()),
+            S_OK
+        );
     }
 
     #[test]
@@ -726,7 +752,10 @@ mod tests {
         assert_eq!(unsafe { WaitForSingleObject(ev_later, 0) }, WAIT_TIMEOUT);
 
         set(f.ptr(), 4);
-        assert_eq!(unsafe { WaitForSingleObject(ev_later, 1000) }, WAIT_OBJECT_0);
+        assert_eq!(
+            unsafe { WaitForSingleObject(ev_later, 1000) },
+            WAIT_OBJECT_0
+        );
 
         unsafe {
             CloseHandle(ev_already);
@@ -746,7 +775,10 @@ mod tests {
 
         assert_eq!(set_event_on_completion(f.ptr(), 10, event), S_OK);
         assert_eq!(unsafe { WaitForSingleObject(event, 0) }, WAIT_OBJECT_0);
-        assert_eq!(set_event_on_completion(f.ptr(), 5, std::ptr::null_mut()), S_OK);
+        assert_eq!(
+            set_event_on_completion(f.ptr(), 5, std::ptr::null_mut()),
+            S_OK
+        );
         assert!(fence(f.ptr()).waiters.lock().unwrap().is_empty());
         assert_eq!(fence(f.ptr()).rewind_seq.load(Ordering::Acquire), 0);
 
@@ -757,7 +789,9 @@ mod tests {
     fn set_and_set_event_on_completion_race_never_loses_wakeup() {
         use std::sync::Barrier;
         use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
-        use windows_sys::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForSingleObject};
+        use windows_sys::Win32::System::Threading::{
+            CreateEventW, ResetEvent, WaitForSingleObject,
+        };
 
         const ITERS: u64 = 5_000;
         let f = Arc::new(TestFence::new(0));
@@ -786,7 +820,10 @@ mod tests {
             assert_eq!(set_event_on_completion(f.ptr(), target, event), S_OK);
             // SAFETY: valid event handle; must become signaled promptly with zero lost wakeups.
             let waited = unsafe { WaitForSingleObject(event, 5_000) };
-            assert_eq!(waited, WAIT_OBJECT_0, "lost fence wakeup at target {target}");
+            assert_eq!(
+                waited, WAIT_OBJECT_0,
+                "lost fence wakeup at target {target}"
+            );
             done_step.wait();
         }
 
@@ -869,7 +906,9 @@ mod tests {
     fn concurrent_rewind_drains_in_flight_fast_path_signal_before_returning() {
         use std::sync::Barrier;
         use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT};
-        use windows_sys::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForSingleObject};
+        use windows_sys::Win32::System::Threading::{
+            CreateEventW, ResetEvent, WaitForSingleObject,
+        };
 
         let f = Arc::new(TestFence::new(9));
         // SAFETY: manual-reset Win32 event.
@@ -1016,7 +1055,9 @@ mod tests {
     fn concurrent_rewind_drains_in_flight_unlocked_set_wakeup() {
         use std::sync::Barrier;
         use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT};
-        use windows_sys::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForSingleObject};
+        use windows_sys::Win32::System::Threading::{
+            CreateEventW, ResetEvent, WaitForSingleObject,
+        };
 
         let f = Arc::new(TestFence::new(0));
         // SAFETY: manual-reset Win32 event.

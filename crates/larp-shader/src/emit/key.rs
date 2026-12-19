@@ -84,7 +84,11 @@ fn takes(name: &str) -> bool {
 
 /// The revisions of the paths this host takes, in [`REVISIONS`]' order.
 pub fn active() -> Vec<(&'static str, u32)> {
-    REVISIONS.iter().copied().filter(|&(name, _)| takes(name)).collect()
+    REVISIONS
+        .iter()
+        .copied()
+        .filter(|&(name, _)| takes(name))
+        .collect()
 }
 
 /// The epoch and the revisions in effect on this host ([`active`]), as one
@@ -139,13 +143,26 @@ impl Manifest {
     /// passed over, so a damaged one verifies nothing.
     pub fn parse(text: &str) -> Manifest {
         let mut m = Manifest::default();
-        for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        for line in text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        {
             let words: Vec<&str> = line.split_whitespace().collect();
             match words.as_slice() {
                 ["sources", v] => m.sources = (*v).to_owned(),
                 ["cache_source", v] => m.cache_source = (*v).to_owned(),
                 ["corpus", v @ ..] => m.corpus = v.join(" "),
-                ["profile", name, "signature", s, "revisions", r, "outputs", o] => m.profiles.push(Profile {
+                [
+                    "profile",
+                    name,
+                    "signature",
+                    s,
+                    "revisions",
+                    r,
+                    "outputs",
+                    o,
+                ] => m.profiles.push(Profile {
                     name: (*name).to_owned(),
                     signature: (*s).to_owned(),
                     revisions: (*r).to_owned(),
@@ -194,13 +211,26 @@ mod tests {
             cache_source: "bb".into(),
             corpus: "cc 3".into(),
             profiles: vec![
-                Profile { name: "one".into(), signature: "s1".into(), revisions: "r1".into(), outputs: "o1".into() },
-                Profile { name: "two".into(), signature: "s2".into(), revisions: "r2".into(), outputs: "o2".into() },
+                Profile {
+                    name: "one".into(),
+                    signature: "s1".into(),
+                    revisions: "r1".into(),
+                    outputs: "o1".into(),
+                },
+                Profile {
+                    name: "two".into(),
+                    signature: "s2".into(),
+                    revisions: "r2".into(),
+                    outputs: "o2".into(),
+                },
             ],
         };
         assert_eq!(Manifest::parse(&m.render()), m);
         // A line it does not know verifies nothing more.
-        assert_eq!(Manifest::parse("profile x signature y\nsources z").profiles, vec![]);
+        assert_eq!(
+            Manifest::parse("profile x signature y\nsources z").profiles,
+            vec![]
+        );
     }
 
     #[test]
@@ -208,8 +238,14 @@ mod tests {
         let none = digest_of(1, &[]);
         assert_ne!(digest_of(2, &[]), none);
         assert_ne!(digest_of(1, &[("wave32", 1)]), none);
-        assert_ne!(digest_of(1, &[("wave32", 2)]), digest_of(1, &[("wave32", 1)]));
-        assert_ne!(digest_of(1, &[("wave32", 1)]), digest_of(1, &[("heap_first_lane", 1)]));
+        assert_ne!(
+            digest_of(1, &[("wave32", 2)]),
+            digest_of(1, &[("wave32", 1)])
+        );
+        assert_ne!(
+            digest_of(1, &[("wave32", 1)]),
+            digest_of(1, &[("heap_first_lane", 1)])
+        );
         // Every revision is of a path [`takes`] knows.
         for (name, _) in REVISIONS {
             assert_ne!(*name, "", "unnamed revision");
@@ -222,7 +258,10 @@ mod tests {
     fn the_manifest_in_the_tree_parses() {
         let m = Manifest::parse(MANIFEST);
         for p in &m.profiles {
-            assert!(!p.signature.is_empty() && !p.revisions.is_empty() && !p.outputs.is_empty(), "{p:?}");
+            assert!(
+                !p.signature.is_empty() && !p.revisions.is_empty() && !p.outputs.is_empty(),
+                "{p:?}"
+            );
         }
     }
 }

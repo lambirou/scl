@@ -1839,7 +1839,7 @@ fn bc6<'a>(
 }
 
 #[cfg(test)]
-mod tests {
+mod scratch_tests {
     use super::*;
 
     /// The BC7 dictionary as the console's decoder reads it: the word after
@@ -1853,12 +1853,20 @@ mod tests {
             Tables::parse_with(BUILTIN, true).unwrap(),
         );
         for (k, ((_, ix), (_, was))) in new.bc7.iter().zip(&old.bc7).enumerate() {
-            assert!(ix.bits[1] != 0 || ix.ix[1][1..] == [0; 15], "entry {k}: {:?}", ix.ix);
+            assert!(
+                ix.bits[1] != 0 || ix.ix[1][1..] == [0; 15],
+                "entry {k}: {:?}",
+                ix.ix
+            );
             if k > 0 {
                 let widths = i16::from(ix.bits[0]) | i16::from(ix.bits[1]) << 8;
                 assert_eq!(ix.ix[0][0], widths, "entry {k}");
             }
-            assert_eq!(ix.ix.as_flattened()[1..], was.ix.as_flattened()[..31], "entry {k}");
+            assert_eq!(
+                ix.ix.as_flattened()[1..],
+                was.ix.as_flattened()[..31],
+                "entry {k}"
+            );
         }
     }
 

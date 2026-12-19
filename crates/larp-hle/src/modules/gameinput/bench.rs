@@ -99,7 +99,10 @@ struct Plan {
 
 impl Default for Plan {
     fn default() -> Self {
-        Plan { weather: Some("am_sunny".to_owned()), clock: Some((12, 0)) }
+        Plan {
+            weather: Some("am_sunny".to_owned()),
+            clock: Some((12, 0)),
+        }
     }
 }
 
@@ -179,17 +182,23 @@ struct Carried {
 static CARRIED: Mutex<Option<Carried>> = Mutex::new(None);
 
 fn held<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn dir() -> PathBuf {
-    std::env::var_os("LARP_DATA_DIR").map_or_else(|| PathBuf::from("."), PathBuf::from).join("benchmark")
+    std::env::var_os("LARP_DATA_DIR")
+        .map_or_else(|| PathBuf::from("."), PathBuf::from)
+        .join("benchmark")
 }
 
 /// A file of the benchmark's and its text: the data folder's (a recording made here), else
 /// the one given with the package, beside `larp.exe`.
 fn file(name: &str) -> Option<(PathBuf, String)> {
-    let given = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("benchmark")));
+    let given = std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.join("benchmark")));
     [Some(dir()), given]
         .into_iter()
         .flatten()
@@ -206,13 +215,20 @@ fn route_name(route: usize) -> String {
 /// folder's `benchmark\` (recorded or brought in here) and of the one given with the package,
 /// each number once. As many as there are files.
 fn routes() -> Vec<usize> {
-    let given = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("benchmark")));
+    let given = std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.join("benchmark")));
     let mut found = std::collections::BTreeSet::new();
     for folder in [Some(dir()), given].into_iter().flatten() {
-        let Ok(entries) = std::fs::read_dir(folder) else { continue };
+        let Ok(entries) = std::fs::read_dir(folder) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            let number = name.strip_prefix("route-").and_then(|r| r.strip_suffix(".txt")).and_then(|n| n.parse::<usize>().ok());
+            let number = name
+                .strip_prefix("route-")
+                .and_then(|r| r.strip_suffix(".txt"))
+                .and_then(|n| n.parse::<usize>().ok());
             if let Some(n) = number.filter(|&n| n >= 1) {
                 found.insert(n - 1);
             }
@@ -232,7 +248,10 @@ fn route_lengths() -> Vec<(usize, Result<f32, String>)> {
     {
         return list.clone();
     }
-    let list: Vec<_> = routes().into_iter().map(|route| (route, load(route).map(|(_, length)| length.as_secs_f32()))).collect();
+    let list: Vec<_> = routes()
+        .into_iter()
+        .map(|route| (route, load(route).map(|(_, length)| length.as_secs_f32())))
+        .collect();
     *kept = Some((Instant::now(), list.clone()));
     list
 }
@@ -240,19 +259,32 @@ fn route_lengths() -> Vec<(usize, Result<f32, String>)> {
 /// Whether the menu offers to record a route: unless `LARP_BENCH_RECORD=0`.
 pub fn can_record() -> bool {
     static ASKED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ASKED.get_or_init(|| !std::env::var("LARP_BENCH_RECORD").is_ok_and(|v| matches!(v.trim(), "0" | "off" | "false")))
+    *ASKED.get_or_init(|| {
+        !std::env::var("LARP_BENCH_RECORD").is_ok_and(|v| matches!(v.trim(), "0" | "off" | "false"))
+    })
 }
 
 /// `LARP_BENCH_ROUTE=<n>`: the one route the runs that start by themselves show (all without it).
 fn route_asked() -> Option<usize> {
     static ASKED: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
-    *ASKED.get_or_init(|| std::env::var("LARP_BENCH_ROUTE").ok().and_then(|v| v.trim().parse::<usize>().ok()).filter(|&n| n >= 1).map(|n| n - 1))
+    *ASKED.get_or_init(|| {
+        std::env::var("LARP_BENCH_ROUTE")
+            .ok()
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .filter(|&n| n >= 1)
+            .map(|n| n - 1)
+    })
 }
 
 /// `LARP_BENCH_RUNS`: how many runs start by themselves once the world is there.
 fn runs_asked() -> u32 {
     static ASKED: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *ASKED.get_or_init(|| std::env::var("LARP_BENCH_RUNS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0))
+    *ASKED.get_or_init(|| {
+        std::env::var("LARP_BENCH_RUNS")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0)
+    })
 }
 
 /// The game frames in a row the world must be there (the player in it, the collision
@@ -269,7 +301,8 @@ fn start_by_itself() {
         return;
     }
     let there = natives::player().is_some_and(|player| {
-        call(HAS_COLLISION_LOADED_AROUND_ENTITY, &[player[0], player[1]]).is_some_and(|r| r[0] & 0xFF != 0)
+        call(HAS_COLLISION_LOADED_AROUND_ENTITY, &[player[0], player[1]])
+            .is_some_and(|r| r[0] & 0xFF != 0)
             && !call(IS_SCREEN_FADED_OUT, &[]).is_some_and(|r| r[0] & 0xFF != 0)
     });
     if !there {
@@ -283,10 +316,16 @@ fn start_by_itself() {
     match start_run(route_asked()) {
         Ok(()) => {
             let still = left.fetch_sub(1, Relaxed) - 1;
-            tracing::info!(still, "benchmark: a run started by itself (LARP_BENCH_RUNS)");
+            tracing::info!(
+                still,
+                "benchmark: a run started by itself (LARP_BENCH_RUNS)"
+            );
         }
         Err(why) => {
-            tracing::warn!(why, "benchmark: LARP_BENCH_RUNS, but no run can start; none will");
+            tracing::warn!(
+                why,
+                "benchmark: LARP_BENCH_RUNS, but no run can start; none will"
+            );
             left.store(0, Relaxed);
         }
     }
@@ -336,13 +375,24 @@ pub fn rows() -> Vec<Row> {
 pub fn row_texts(row: Row) -> (String, String, String) {
     let t = |key: &str| larp_core::i18n::text(key).to_owned();
     match row {
-        Row::Run => (t("look.bench.run.label"), t("look.bench.run.value"), t("look.bench.run.about")),
+        Row::Run => (
+            t("look.bench.run.label"),
+            t("look.bench.run.value"),
+            t("look.bench.run.about"),
+        ),
         // (in English only)
         Row::RunOne(route) => (
             format!("Run route {}", route + 1),
             t("look.bench.run.value"),
-            match route_lengths().into_iter().find(|r| r.0 == route).map(|r| r.1) {
-                Some(Ok(seconds)) => format!("Shows route {} alone: {seconds:.0} seconds of its camera ride, timed as the run of all routes is.", route + 1),
+            match route_lengths()
+                .into_iter()
+                .find(|r| r.0 == route)
+                .map(|r| r.1)
+            {
+                Some(Ok(seconds)) => format!(
+                    "Shows route {} alone: {seconds:.0} seconds of its camera ride, timed as the run of all routes is.",
+                    route + 1
+                ),
                 Some(Err(why)) => why,
                 None => "The route's file is no longer there.".to_owned(),
             },
@@ -375,15 +425,28 @@ pub fn summary() -> String {
     let plan = plan();
     let mut parts = Vec::new();
     let routes = route_lengths();
-    let good: Vec<(usize, f32)> = routes.iter().filter_map(|(route, length)| length.as_ref().ok().map(|&seconds| (*route, seconds))).collect();
+    let good: Vec<(usize, f32)> = routes
+        .iter()
+        .filter_map(|(route, length)| length.as_ref().ok().map(|&seconds| (*route, seconds)))
+        .collect();
     if good.is_empty() {
         // No route that can be played: why the first cannot, or that there is none.
-        return routes.into_iter().find_map(|r| r.1.err()).unwrap_or_else(|| larp_core::i18n::text("bench.note.no_route").to_owned());
+        return routes
+            .into_iter()
+            .find_map(|r| r.1.err())
+            .unwrap_or_else(|| larp_core::i18n::text("bench.note.no_route").to_owned());
     }
     if good.len() <= 3 {
-        parts.extend(good.iter().map(|(route, seconds)| format!("route {}: {seconds:.0} s", route + 1)));
+        parts.extend(
+            good.iter()
+                .map(|(route, seconds)| format!("route {}: {seconds:.0} s", route + 1)),
+        );
     } else {
-        parts.push(format!("{} routes, {:.0} s", good.len(), good.iter().map(|r| r.1).sum::<f32>()));
+        parts.push(format!(
+            "{} routes, {:.0} s",
+            good.len(),
+            good.iter().map(|r| r.1).sum::<f32>()
+        ));
     }
     if let Some(weather) = &plan.weather {
         parts.push(format!("weather {weather}"));
@@ -401,7 +464,11 @@ pub fn summary() -> String {
 /// <minute>` (`clock none`); `#` starts a comment. What it does not name is a sunny noon.
 fn parse_plan(text: &str) -> Plan {
     let mut plan = Plan::default();
-    for line in text.lines().map(|l| l.split('#').next().unwrap_or("").trim()).filter(|l| !l.is_empty()) {
+    for line in text
+        .lines()
+        .map(|l| l.split('#').next().unwrap_or("").trim())
+        .filter(|l| !l.is_empty())
+    {
         let words: Vec<&str> = line.split_whitespace().collect();
         match words[..] {
             ["weather", "none"] => plan.weather = None,
@@ -421,10 +488,17 @@ fn parse_plan(text: &str) -> Plan {
 }
 
 fn plan() -> Plan {
-    file("plan.txt").map(|(_, text)| parse_plan(&text)).unwrap_or_default()
+    file("plan.txt")
+        .map(|(_, text)| parse_plan(&text))
+        .unwrap_or_default()
 }
 
-fn new_bench(route: usize, record: bool, (shots, length): Route, rest: Vec<(usize, Vec<Shot>, Duration)>) -> Bench {
+fn new_bench(
+    route: usize,
+    record: bool,
+    (shots, length): Route,
+    rest: Vec<(usize, Vec<Shot>, Duration)>,
+) -> Bench {
     Bench {
         started: Instant::now(),
         route,
@@ -467,9 +541,17 @@ pub fn start_record() -> Result<(), String> {
     if natives::bound() == 0 {
         return Err(larp_core::i18n::text("bench.note.no_natives").to_owned());
     }
-    *bench = Some(new_bench(route, true, (Vec::new(), Duration::ZERO), Vec::new()));
+    *bench = Some(new_bench(
+        route,
+        true,
+        (Vec::new(), Duration::ZERO),
+        Vec::new(),
+    ));
     MODE.store(RECORDING, Relaxed);
-    tracing::info!(route = route + 1, "benchmark: recording a route (F11 ends it)");
+    tracing::info!(
+        route = route + 1,
+        "benchmark: recording a route (F11 ends it)"
+    );
     Ok(())
 }
 
@@ -573,11 +655,21 @@ pub(super) fn watch(keys: &[KeyState]) -> bool {
             // The notice at the top, written anew each second.
             b.noticed = Some(elapsed.as_secs());
             let (title, detail) = match MODE.load(Relaxed) {
-                RECORDING => (larp_core::i18n::format("bench.box.recording", &[&elapsed.as_secs()]), "bench.box.recording.detail"),
-                PREPARING => (larp_core::i18n::text("bench.box.preparing").to_owned(), "bench.box.running.detail"),
+                RECORDING => (
+                    larp_core::i18n::format("bench.box.recording", &[&elapsed.as_secs()]),
+                    "bench.box.recording.detail",
+                ),
+                PREPARING => (
+                    larp_core::i18n::text("bench.box.preparing").to_owned(),
+                    "bench.box.running.detail",
+                ),
                 _ => {
-                    let left = b.length.saturating_sub(b.clock) + b.rest.iter().map(|r| r.2).sum::<Duration>();
-                    (larp_core::i18n::format("bench.box.running", &[&(left.as_secs() + 1)]), "bench.box.running.detail")
+                    let left = b.length.saturating_sub(b.clock)
+                        + b.rest.iter().map(|r| r.2).sum::<Duration>();
+                    (
+                        larp_core::i18n::format("bench.box.running", &[&(left.as_secs() + 1)]),
+                        "bench.box.running.detail",
+                    )
                 }
             };
             larp_gpu::overlay::show_notice(&title, larp_core::i18n::text(detail));
@@ -585,7 +677,10 @@ pub(super) fn watch(keys: &[KeyState]) -> bool {
         note
     };
     if let Some((path, head)) = held(&SETTINGS_FOR).take() {
-        let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, tested(&head)));
+        let written = path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&path, tested(&head)));
         if let Err(e) = written {
             tracing::warn!(file = %path.display(), %e, "benchmark: the run's settings could not be written");
         }
@@ -608,7 +703,14 @@ pub(super) fn pad(first: bool, pad: PadState) -> PadState {
         return pad;
     }
     // (The push that ends the title's camera of after a load, [`frame`]: on the first pad.)
-    PadState { left_y: if first && NUDGE.load(Relaxed) { 1.0 } else { 0.0 }, ..PadState::default() }
+    PadState {
+        left_y: if first && NUDGE.load(Relaxed) {
+            1.0
+        } else {
+            0.0
+        },
+        ..PadState::default()
+    }
 }
 
 /// After each present of the title's: the time since the one before, while a ride is shown.
@@ -698,7 +800,13 @@ fn shot_at(shots: &[Shot], next: &mut usize, at: Duration) -> Option<Shot> {
     }
     let i = *next;
     let before = *shots.get(i)?;
-    let Some(after) = shots.get(i + 1).copied().filter(|after| after.at > before.at && at > before.at) else { return Some(before) };
+    let Some(after) = shots
+        .get(i + 1)
+        .copied()
+        .filter(|after| after.at > before.at && at > before.at)
+    else {
+        return Some(before);
+    };
     let earlier = shots[..i].last().copied().filter(|s| s.at < before.at);
     let later = shots.get(i + 2).copied().filter(|s| s.at > after.at);
     // Times in seconds from the frame before; values from the value there.
@@ -716,24 +824,44 @@ fn shot_at(shots: &[Shot], next: &mut usize, at: Duration) -> Option<Shot> {
             _ => after / span,
         };
         let (s2, s3) = (s * s, s * s * s);
-        (s3 - 2.0 * s2 + s) * span * slope_before + (3.0 * s2 - 2.0 * s3) * after + (s3 - s2) * span * slope_after
+        (s3 - 2.0 * s2 + s) * span * slope_before
+            + (3.0 * s2 - 2.0 * s3) * after
+            + (s3 - s2) * span * slope_after
     };
     let place = |of: fn(&Shot) -> [f32; 3]| -> [f32; 3] {
         let from = of(&before);
-        std::array::from_fn(|k| from[k] + curve(earlier.map(|s| of(&s)[k] - from[k]), of(&after)[k] - from[k], later.map(|s| of(&s)[k] - from[k])))
+        std::array::from_fn(|k| {
+            from[k]
+                + curve(
+                    earlier.map(|s| of(&s)[k] - from[k]),
+                    of(&after)[k] - from[k],
+                    later.map(|s| of(&s)[k] - from[k]),
+                )
+        })
     };
     let turned = std::array::from_fn(|k| {
         let from = before.turned[k];
         let to = turn(from, after.turned[k]);
-        from + curve(earlier.map(|s| turn(from, s.turned[k])), to, later.map(|s| to + turn(after.turned[k], s.turned[k])))
+        from + curve(
+            earlier.map(|s| turn(from, s.turned[k])),
+            to,
+            later.map(|s| to + turn(after.turned[k], s.turned[k])),
+        )
     });
     Some(Shot {
         at,
         camera: place(|s| s.camera),
         turned,
-        fov: before.fov + curve(earlier.map(|s| s.fov - before.fov), after.fov - before.fov, later.map(|s| s.fov - before.fov)),
+        fov: before.fov
+            + curve(
+                earlier.map(|s| s.fov - before.fov),
+                after.fov - before.fov,
+                later.map(|s| s.fov - before.fov),
+            ),
         // (The player is only carried along: a line will do.)
-        player: std::array::from_fn(|k| before.player[k] + (after.player[k] - before.player[k]) * s),
+        player: std::array::from_fn(|k| {
+            before.player[k] + (after.player[k] - before.player[k]) * s
+        }),
     })
 }
 
@@ -744,16 +872,24 @@ fn apart(a: [f32; 3], b: [f32; 3]) -> f32 {
 
 /// What a run carries along: the car the player sits in, else the player.
 fn carried(player: natives::Entity) -> natives::Entity {
-    if !call(IS_PED_IN_ANY_VEHICLE, &[player[0], player[1], 0, 0, 0]).is_some_and(|r| r[0] & 0xFF != 0) {
+    if !call(IS_PED_IN_ANY_VEHICLE, &[player[0], player[1], 0, 0, 0])
+        .is_some_and(|r| r[0] & 0xFF != 0)
+    {
         return player;
     }
-    call(GET_VEHICLE_PED_IS_USING, &[player[0], player[1], 0]).map(|r| [r[0], r[1]]).filter(|e| *e != [0, 0]).unwrap_or(player)
+    call(GET_VEHICLE_PED_IS_USING, &[player[0], player[1], 0])
+        .map(|r| [r[0], r[1]])
+        .filter(|e| *e != [0, 0])
+        .unwrap_or(player)
 }
 
 /// The plan's weather and clock, set to stay (as Kerosene sets them).
 fn weather(plan: &Plan) {
     if let Some(weather) = &plan.weather {
-        call(SET_WEATHER_TYPE, &[u64::from(joaat(weather)), 1, 1, 0, float(0.0), 2, 0]);
+        call(
+            SET_WEATHER_TYPE,
+            &[u64::from(joaat(weather)), 1, 1, 0, float(0.0), 2, 0],
+        );
         call(FREEZE_WEATHER, &[1]);
     }
     if let Some((hour, minute)) = plan.clock {
@@ -765,11 +901,28 @@ fn weather(plan: &Plan) {
 /// The scripted camera put where the frame says, and what is carried put where the player was.
 fn show(camera: i32, shot: &Shot, player: natives::Entity) {
     let handle = camera as u32 as u64;
-    let (at, turned, carried) = (vector(shot.camera), vector(shot.turned), vector(shot.player));
+    let (at, turned, carried) = (
+        vector(shot.camera),
+        vector(shot.turned),
+        vector(shot.player),
+    );
     call(SET_CAM_COORD, &[handle, at[0], at[1], 0]);
     call(SET_CAM_ROT, &[handle, turned[0], turned[1], 2, 0]);
     call(SET_CAM_FOV, &[handle, float(shot.fov)]);
-    call(SET_ENTITY_COORDS, &[player[0], player[1], carried[0], carried[1], 0, 0, 0, 0, float(-1.0)]);
+    call(
+        SET_ENTITY_COORDS,
+        &[
+            player[0],
+            player[1],
+            carried[0],
+            carried[1],
+            0,
+            0,
+            0,
+            0,
+            float(-1.0),
+        ],
+    );
 }
 
 /// Once a game frame the title's elected script thread calls in (`crate::natives`): what
@@ -787,12 +940,16 @@ pub(crate) fn tick() {
     }
     let mut bench = held(&BENCH);
     let Some(b) = bench.as_mut() else { return };
-    let Some(player) = natives::player() else { return };
+    let Some(player) = natives::player() else {
+        return;
+    };
     if !b.weathered {
         weather(&b.plan);
         b.weathered = true;
     }
-    let Some(first) = b.shots.first().copied() else { return };
+    let Some(first) = b.shots.first().copied() else {
+        return;
+    };
     if mode != PREPARING {
         return;
     }
@@ -808,17 +965,25 @@ pub(crate) fn tick() {
     // The run begins: what is carried along unseen from here on, and where it stands, to
     // put it back; the ride is shown through a camera of ours.
     let what = carried(player);
-    let home = natives::position(what).zip(call(GET_ENTITY_HEADING, &[what[0], what[1]]).map(|r| as_float(r[0])));
+    let home = natives::position(what)
+        .zip(call(GET_ENTITY_HEADING, &[what[0], what[1]]).map(|r| as_float(r[0])));
     let made = ["DEFAULT_SCRIPTED_CAMERA", "DEFAULT_SCRIPTED_FLY_CAMERA"]
         .iter()
-        .filter_map(|kind| call(CREATE_CAMERA, &[u64::from(joaat(kind)), 0]).map(|ret| as_int(ret[0])))
+        .filter_map(|kind| {
+            call(CREATE_CAMERA, &[u64::from(joaat(kind)), 0]).map(|ret| as_int(ret[0]))
+        })
         .find(|&camera| camera >= 0);
     let Some(camera) = made else {
         tracing::warn!("benchmark: no scripted camera could be made; no ride");
         b.failed = Some(larp_core::i18n::text("bench.note.no_camera").to_owned());
         return;
     };
-    tracing::info!(camera, in_a_car = what != player, ?home, "benchmark: the ride's camera is made, the player is carried along unseen");
+    tracing::info!(
+        camera,
+        in_a_car = what != player,
+        ?home,
+        "benchmark: the ride's camera is made, the player is carried along unseen"
+    );
     *held(&CARRIED) = Some(Carried { what, home });
     for seen in [player, what] {
         call(SET_ENTITY_VISIBLE, &[seen[0], seen[1], 0]);
@@ -844,22 +1009,35 @@ pub(crate) fn frame() {
     }
     let mut bench = held(&BENCH);
     let Some(b) = bench.as_mut() else { return };
-    let Some(player) = natives::player() else { return };
+    let Some(player) = natives::player() else {
+        return;
+    };
     // The step the game's clock made since this ran last: the frame's time, if that was
     // the frame before; else what the game's timer says (the wall's clock, should the
     // title say neither).
-    let frame = call(GET_FRAME_COUNT, &[]).map_or_else(|| b.frame.wrapping_add(1), |r| as_int(r[0]));
+    let frame =
+        call(GET_FRAME_COUNT, &[]).map_or_else(|| b.frame.wrapping_add(1), |r| as_int(r[0]));
     if frame == b.frame {
         return;
     }
     let next = b.frame == i32::MIN || frame.wrapping_sub(b.frame) == 1;
     b.frame = frame;
     let now = Instant::now();
-    let wall = b.ticked.replace(now).map_or(Duration::ZERO, |before| now.duration_since(before));
+    let wall = b
+        .ticked
+        .replace(now)
+        .map_or(Duration::ZERO, |before| now.duration_since(before));
     let timer = call(GET_GAME_TIMER, &[]).map(|r| as_int(r[0]));
-    let by_timer = b.timer.zip(timer).map(|(before, now)| now.wrapping_sub(before)).filter(|ms| (1..1000).contains(ms));
+    let by_timer = b
+        .timer
+        .zip(timer)
+        .map(|(before, now)| now.wrapping_sub(before))
+        .filter(|ms| (1..1000).contains(ms));
     b.timer = timer;
-    let time = call(GET_FRAME_TIME, &[]).map(|r| as_float(r[0])).filter(|s| s.is_finite() && *s > 0.0 && *s < 1.0).map(Duration::from_secs_f32);
+    let time = call(GET_FRAME_TIME, &[])
+        .map(|r| as_float(r[0]))
+        .filter(|s| s.is_finite() && *s > 0.0 && *s < 1.0)
+        .map(Duration::from_secs_f32);
     let step = match (next, time, by_timer) {
         (true, Some(time), _) => time,
         (_, _, Some(ms)) => Duration::from_millis(ms as u64),
@@ -878,7 +1056,14 @@ pub(crate) fn frame() {
                 player: natives::position(player)?,
             })
         })();
-        let shot = shot.filter(|s| s.camera.iter().chain(&s.turned).chain(&s.player).all(|v| v.is_finite()) && s.fov.is_finite());
+        let shot = shot.filter(|s| {
+            s.camera
+                .iter()
+                .chain(&s.turned)
+                .chain(&s.player)
+                .all(|v| v.is_finite())
+                && s.fov.is_finite()
+        });
         // (Times that do not go back: a frame left out before this one moves its time.)
         if let Some(shot) = shot.filter(|s| b.shots.last().is_none_or(|last| s.at >= last.at)) {
             b.shots.push(shot);
@@ -887,7 +1072,9 @@ pub(crate) fn frame() {
         return;
     }
     let camera = CAMERA.load(Relaxed);
-    let Some(first) = b.shots.first().copied().filter(|_| camera >= 0) else { return };
+    let Some(first) = b.shots.first().copied().filter(|_| camera >= 0) else {
+        return;
+    };
     // (Asked for anew in every frame: this may be another script thread than the last.)
     let what = carried(player);
     // Where the title's picture of the frame before was taken from, against where the
@@ -904,11 +1091,14 @@ pub(crate) fn frame() {
         show(camera, &first, what);
         b.shown = Some(first.camera);
         call(REQUEST_COLLISION_AT_COORD, &vector(first.player));
-        let loaded = call(HAS_COLLISION_LOADED_AROUND_ENTITY, &[what[0], what[1]]).is_some_and(|r| r[0] & 0xFF != 0);
+        let loaded = call(HAS_COLLISION_LOADED_AROUND_ENTITY, &[what[0], what[1]])
+            .is_some_and(|r| r[0] & 0xFF != 0);
         let waited = since.elapsed();
         // (Kerosene's test of a scripted camera: the title says it renders, or the picture
         // is taken from where it was put.)
-        let rendering = call(IS_CAM_RENDERING, &[camera as u32 as u64]).is_some_and(|r| r[0] & 0xFF != 0) || b.off <= 1.0;
+        let rendering = call(IS_CAM_RENDERING, &[camera as u32 as u64])
+            .is_some_and(|r| r[0] & 0xFF != 0)
+            || b.off <= 1.0;
         if waited >= HOLD_LEAST && loaded && !rendering && waited < HOLD_MOST {
             // Right after a save is loaded, until the player is moved for the first time,
             // the title shows a camera of its own and no scripted one (seen: a run as the
@@ -916,7 +1106,11 @@ pub(crate) fn frame() {
             // The player is held where he is, so a push of the stick moves nothing, and
             // it ends that; our camera is asked for again in every frame until it shows.
             if !b.again {
-                tracing::info!(route = b.route + 1, camera_off = b.off, "benchmark: the title shows a camera of its own (as after a load); it gets a push of the stick, and ours is asked for again");
+                tracing::info!(
+                    route = b.route + 1,
+                    camera_off = b.off,
+                    "benchmark: the title shows a camera of its own (as after a load); it gets a push of the stick, and ours is asked for again"
+                );
             }
             b.again = true;
             NUDGE.store(true, Relaxed);
@@ -944,7 +1138,11 @@ pub(crate) fn frame() {
             b.next = 0;
             b.clock = Duration::ZERO;
             b.moves_from = moves_from(&b.shots);
-            tracing::info!(route = b.route + 1, seconds = b.moves_from.as_secs_f32(), "benchmark: frames count from where the route's camera first moves");
+            tracing::info!(
+                route = b.route + 1,
+                seconds = b.moves_from.as_secs_f32(),
+                "benchmark: frames count from where the route's camera first moves"
+            );
             b.rode_from = frame;
             MODE.store(RUNNING, Relaxed);
         }
@@ -973,16 +1171,34 @@ fn restore() {
         call(SET_CAM_ACTIVE, &[handle, 0]);
         call(DESTROY_CAM, &[handle, 0]);
     }
-    let Some(Carried { what, home }) = held(&CARRIED).take() else { return };
+    let Some(Carried { what, home }) = held(&CARRIED).take() else {
+        return;
+    };
     if let Some((at, heading)) = home {
         let cells = vector(at);
-        call(SET_ENTITY_COORDS, &[what[0], what[1], cells[0], cells[1], 0, 0, 0, 0, float(-1.0)]);
+        call(
+            SET_ENTITY_COORDS,
+            &[
+                what[0],
+                what[1],
+                cells[0],
+                cells[1],
+                0,
+                0,
+                0,
+                0,
+                float(-1.0),
+            ],
+        );
         call(SET_ENTITY_HEADING, &[what[0], what[1], float(heading)]);
     }
     call(FREEZE_ENTITY_POSITION, &[what[0], what[1], 0]);
     call(SET_ENTITY_COLLISION, &[what[0], what[1], 1, 1, 0]);
     let player = natives::player();
-    for seen in player.into_iter().chain((Some(what) != player).then_some(what)) {
+    for seen in player
+        .into_iter()
+        .chain((Some(what) != player).then_some(what))
+    {
         call(SET_ENTITY_INVINCIBLE, &[seen[0], seen[1], 0]);
         call(SET_ENTITY_VISIBLE, &[seen[0], seen[1], 1]);
     }
@@ -998,7 +1214,13 @@ fn recorded(b: &Bench, length: Duration, wall: Duration) -> String {
     let mut text = String::from("larp-benchmark-route 2\n");
     for (s, (wall, step)) in b.shots.iter().zip(&b.walls) {
         let _ = write!(text, "shot {}", s.at.as_micros());
-        for v in s.camera.iter().chain(&s.turned).chain([&s.fov]).chain(&s.player) {
+        for v in s
+            .camera
+            .iter()
+            .chain(&s.turned)
+            .chain([&s.fov])
+            .chain(&s.player)
+        {
             let _ = write!(text, " {v}");
         }
         // (Not read back: the wall's clock and the game's frame time, to check the times.)
@@ -1016,7 +1238,10 @@ fn recorded(b: &Bench, length: Duration, wall: Duration) -> String {
                 frames = b.shots.len(),
                 "benchmark: route recorded"
             );
-            larp_core::i18n::format("bench.note.recorded", &[&format!("{:.0}", length.as_secs_f32()), &path.display()])
+            larp_core::i18n::format(
+                "bench.note.recorded",
+                &[&format!("{:.0}", length.as_secs_f32()), &path.display()],
+            )
         }
         Err(e) => {
             tracing::warn!(path = %path.display(), %e, "benchmark: the route could not be written");
@@ -1029,10 +1254,15 @@ fn recorded(b: &Bench, length: Duration, wall: Duration) -> String {
 /// <camera x y z> <turned x y z> <field of view> <player x y z>` for each frame (the time
 /// by the game's clock; numbers after these are notes), and `end <microseconds>`.
 fn parse(text: &str) -> Result<Route, String> {
-    let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'));
+    let mut lines = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'));
     match lines.next().map(|l| l.trim_start_matches('\u{FEFF}')) {
         Some("larp-benchmark-route 2") => {}
-        Some("larp-benchmark-route 1") => return Err("a route of the pad's, from before the ride: record it anew".to_owned()),
+        Some("larp-benchmark-route 1") => {
+            return Err("a route of the pad's, from before the ride: record it anew".to_owned());
+        }
         _ => return Err("not a route of this benchmark".to_owned()),
     }
     let mut shots: Vec<Shot> = Vec::new();
@@ -1043,16 +1273,29 @@ fn parse(text: &str) -> Result<Route, String> {
             length = micros.parse::<u64>().ok().map(Duration::from_micros);
             break;
         }
-        let ["shot", at, rest @ ..] = &words[..] else { return Err(format!("a line that is no frame: {line}")) };
-        let numbers: Vec<f32> = rest.iter().filter_map(|w| w.parse::<f32>().ok().filter(|v| v.is_finite())).collect();
-        let (Ok(at), [cx, cy, cz, tx, ty, tz, fov, px, py, pz, ..]) = (at.parse::<u64>(), &numbers[..]) else {
+        let ["shot", at, rest @ ..] = &words[..] else {
+            return Err(format!("a line that is no frame: {line}"));
+        };
+        let numbers: Vec<f32> = rest
+            .iter()
+            .filter_map(|w| w.parse::<f32>().ok().filter(|v| v.is_finite()))
+            .collect();
+        let (Ok(at), [cx, cy, cz, tx, ty, tz, fov, px, py, pz, ..]) =
+            (at.parse::<u64>(), &numbers[..])
+        else {
             return Err(format!("a line that is no frame: {line}"));
         };
         let at = Duration::from_micros(at);
         if shots.last().is_some_and(|s| s.at > at) {
             return Err("times that go back".to_owned());
         }
-        shots.push(Shot { at, camera: [*cx, *cy, *cz], turned: [*tx, *ty, *tz], fov: *fov, player: [*px, *py, *pz] });
+        shots.push(Shot {
+            at,
+            camera: [*cx, *cy, *cz],
+            turned: [*tx, *ty, *tz],
+            fov: *fov,
+            player: [*px, *py, *pz],
+        });
     }
     let length = length.ok_or("no end line")?;
     if shots.len() < 2 || length < SHORTEST || shots.last().is_some_and(|s| s.at > length) {
@@ -1063,9 +1306,11 @@ fn parse(text: &str) -> Result<Route, String> {
 
 fn load(route: usize) -> Result<Route, String> {
     // A route recorded here, else the one given with the package.
-    let (path, text) = file(&route_name(route)).ok_or_else(|| larp_core::i18n::text("bench.note.no_route").to_owned())?;
+    let (path, text) = file(&route_name(route))
+        .ok_or_else(|| larp_core::i18n::text("bench.note.no_route").to_owned())?;
     // (Nothing logged here: the menu asks at every draw.)
-    parse(&text).map_err(|why| larp_core::i18n::format("bench.note.bad_route", &[&path.display(), &why]))
+    parse(&text)
+        .map_err(|why| larp_core::i18n::format("bench.note.bad_route", &[&path.display(), &why]))
 }
 
 /// What a run's frame times say.
@@ -1130,29 +1375,52 @@ fn stamp(unix: u64) -> String {
     let day = doy - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02}", rest / 3600, rest % 3600 / 60, rest % 60)
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02}",
+        rest / 3600,
+        rest % 3600 / 60,
+        rest % 60
+    )
 }
 
 /// When a route's camera first leaves where it starts, by more than a quarter of a metre (a route
 /// recorded from a standstill stands there first). A route that never moves: from its start.
 fn moves_from(shots: &[Shot]) -> Duration {
-    let Some(first) = shots.first() else { return Duration::ZERO };
-    let far = |s: &Shot| (0..3).map(|i| (s.camera[i] - first.camera[i]).powi(2)).sum::<f32>() > 0.25 * 0.25;
-    shots.iter().find(|s| far(s)).map_or(Duration::ZERO, |s| s.at)
+    let Some(first) = shots.first() else {
+        return Duration::ZERO;
+    };
+    let far = |s: &Shot| {
+        (0..3)
+            .map(|i| (s.camera[i] - first.camera[i]).powi(2))
+            .sum::<f32>()
+            > 0.25 * 0.25
+    };
+    shots
+        .iter()
+        .find(|s| far(s))
+        .map_or(Duration::ZERO, |s| s.at)
 }
 
 /// A run's settings file: `head`, every option of the menu with the value in effect, and the
 /// switches larp was started with.
 fn tested(head: &str) -> String {
-    format!("{head}[settings]\r\n{}[switches]\r\n{}", crate::settings::snapshot(), switches(std::env::vars()))
+    format!(
+        "{head}[settings]\r\n{}[switches]\r\n{}",
+        crate::settings::snapshot(),
+        switches(std::env::vars())
+    )
 }
 
 /// The `LARP_` variables of the environment, a line `NAME = value` each, in order. One whose
 /// value is a path is left out: it says where things are on this PC, not how the run was set.
 fn switches(vars: impl Iterator<Item = (String, String)>) -> String {
-    let mut all: Vec<_> = vars.filter(|(name, value)| name.starts_with("LARP_") && !value.contains(['\\', '/'])).collect();
+    let mut all: Vec<_> = vars
+        .filter(|(name, value)| name.starts_with("LARP_") && !value.contains(['\\', '/']))
+        .collect();
     all.sort();
-    all.iter().map(|(name, value)| format!("{name} = {value}\r\n")).collect()
+    all.iter()
+        .map(|(name, value)| format!("{name} = {value}\r\n"))
+        .collect()
 }
 
 /// The run second by second, for a launcher to draw: a line `second,fps,longest_ms` for each whole
@@ -1175,10 +1443,15 @@ fn curve(frames: &[f32]) -> String {
 /// The run has shown its routes: its result is written. What to say.
 fn finished(b: &Bench) -> String {
     let Some(r) = result(&b.frames) else {
-        tracing::info!(frames = b.frames.len(), "benchmark: the run presented too few frames to say anything");
+        tracing::info!(
+            frames = b.frames.len(),
+            "benchmark: the run presented too few frames to say anything"
+        );
         return larp_core::i18n::text("bench.note.no_frames").to_owned();
     };
-    let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
     let when = stamp(unix);
     tracing::info!(
         frames = r.frames,
@@ -1193,7 +1466,16 @@ fn finished(b: &Bench) -> String {
         slow_100 = r.slow_100,
         max_ms = format_args!("{:.2}", r.max_ms),
         "benchmark: {:.1} fps average, 1% low {:.1}, 0.1% low {:.1}, least {:.1}, most {:.1}; frame time median {:.1} ms, 99th percentile {:.1} ms, worst {:.1} ms; frames >= 50 ms {}, >= 100 ms {}",
-        r.average, r.low_1, r.low_01, r.least, r.most, r.median_ms, r.p99_ms, r.max_ms, r.slow_50, r.slow_100
+        r.average,
+        r.low_1,
+        r.low_01,
+        r.least,
+        r.most,
+        r.median_ms,
+        r.p99_ms,
+        r.max_ms,
+        r.slow_50,
+        r.slow_100
     );
     let text = format!(
         "larp benchmark, {when} UTC\r\n\
@@ -1205,7 +1487,19 @@ fn finished(b: &Bench) -> String {
          least, most:   {:.1} fps, {:.1} fps\r\n\
          frame time:    median {:.2} ms, 99th percentile {:.2} ms, worst {:.2} ms\r\n\
          hitches:       >= 50 ms: {}, >= 100 ms: {}\r\n",
-        b.played.as_secs_f32(), r.frames, r.seconds, r.average, r.low_1, r.low_01, r.least, r.most, r.median_ms, r.p99_ms, r.max_ms, r.slow_50, r.slow_100
+        b.played.as_secs_f32(),
+        r.frames,
+        r.seconds,
+        r.average,
+        r.low_1,
+        r.low_01,
+        r.least,
+        r.most,
+        r.median_ms,
+        r.p99_ms,
+        r.max_ms,
+        r.slow_50,
+        r.slow_100
     );
     let folder = dir();
     let csv = folder.join("results.csv");
@@ -1215,7 +1509,18 @@ fn finished(b: &Bench) -> String {
     };
     let line = format!(
         "{when},{:.1},{},{:.2},{:.2},{:.2},{:.2},{:.2},{:.3},{:.3},{of},{},{},{:.3}\r\n",
-        r.seconds, r.frames, r.average, r.low_1, r.low_01, r.least, r.most, r.median_ms, r.p99_ms, r.slow_50, r.slow_100, r.max_ms
+        r.seconds,
+        r.frames,
+        r.average,
+        r.low_1,
+        r.low_01,
+        r.least,
+        r.most,
+        r.median_ms,
+        r.p99_ms,
+        r.slow_50,
+        r.slow_100,
+        r.max_ms
     );
     const HEADER: &str = "time_utc,seconds,frames,average_fps,low_1_fps,low_01_fps,least_fps,most_fps,median_ms,p99_ms,route,slow_50,slow_100,max_ms";
     // A file from an older layout gets the heading of now; its lines stay and
@@ -1226,23 +1531,36 @@ fn finished(b: &Bench) -> String {
     {
         let _ = std::fs::write(&csv, format!("{HEADER}\r\n{lines}"));
     }
-    let written = std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(folder.join("last.txt"), text)).and_then(|()| {
-        use std::io::Write as _;
-        let new = !csv.exists();
-        let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&csv)?;
-        if new {
-            file.write_all(format!("{HEADER}\r\n").as_bytes())?;
-        }
-        file.write_all(line.as_bytes())?;
-        // the run's curve beside it, named by the line's time: `curves6-12-11_17-05-53.csv`
-        let curves = folder.join("curves");
-        std::fs::create_dir_all(&curves)?;
-        std::fs::write(curves.join(format!("{}.csv", when.replace(' ', "_").replace(':', "-"))), curve(&b.frames))
-    });
+    let written = std::fs::create_dir_all(&folder)
+        .and_then(|()| std::fs::write(folder.join("last.txt"), text))
+        .and_then(|()| {
+            use std::io::Write as _;
+            let new = !csv.exists();
+            let mut file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&csv)?;
+            if new {
+                file.write_all(format!("{HEADER}\r\n").as_bytes())?;
+            }
+            file.write_all(line.as_bytes())?;
+            // the run's curve beside it, named by the line's time: `curves6-12-11_17-05-53.csv`
+            let curves = folder.join("curves");
+            std::fs::create_dir_all(&curves)?;
+            std::fs::write(
+                curves.join(format!("{}.csv", when.replace(' ', "_").replace(':', "-"))),
+                curve(&b.frames),
+            )
+        });
     // and what it was measured with: `settings\2026-12-11_17-05-53.ini`
     *held(&SETTINGS_FOR) = Some((
-        folder.join("settings").join(format!("{}.ini", when.replace(' ', "_").replace(':', "-"))),
-        format!("; What the benchmark run of {when} UTC was measured with.\r\n[run]\r\nroute = {of}\r\nframes = {}\r\naverage_fps = {:.2}\r\n", r.frames, r.average),
+        folder
+            .join("settings")
+            .join(format!("{}.ini", when.replace(' ', "_").replace(':', "-"))),
+        format!(
+            "; What the benchmark run of {when} UTC was measured with.\r\n[run]\r\nroute = {of}\r\nframes = {}\r\naverage_fps = {:.2}\r\n",
+            r.frames, r.average
+        ),
     ));
     if let Err(e) = written {
         tracing::warn!(folder = %folder.display(), %e, "benchmark: the result could not be written");
@@ -1267,18 +1585,39 @@ mod curve_tests {
 
     #[test]
     fn the_switches_of_a_run_are_larps_and_name_no_folder() {
-        let vars = [("PATH", "x"), ("LARP_PERF_OVERLAY", "1"), ("LARP_CACHE_DIR", "D:\\cache"), ("LARP_DEFER_LISTS", "1")];
+        let vars = [
+            ("PATH", "x"),
+            ("LARP_PERF_OVERLAY", "1"),
+            ("LARP_CACHE_DIR", "D:\\cache"),
+            ("LARP_DEFER_LISTS", "1"),
+        ];
         let text = super::switches(vars.iter().map(|(n, v)| ((*n).to_owned(), (*v).to_owned())));
         assert_eq!(text, "LARP_DEFER_LISTS = 1\r\nLARP_PERF_OVERLAY = 1\r\n");
     }
 
     #[test]
     fn frames_count_from_where_the_camera_first_moves() {
-        let shot = |ms: u64, x: f32| Shot { at: Duration::from_millis(ms), camera: [x, 0.0, 0.0], turned: [0.0; 3], fov: 50.0, player: [0.0; 3] };
+        let shot = |ms: u64, x: f32| Shot {
+            at: Duration::from_millis(ms),
+            camera: [x, 0.0, 0.0],
+            turned: [0.0; 3],
+            fov: 50.0,
+            player: [0.0; 3],
+        };
         // stands for 1.3 s (the camera breathes a few centimetres), then drives off
-        let route = [shot(0, 0.0), shot(500, 0.03), shot(1300, 0.1), shot(1340, 0.4), shot(1380, 1.2)];
+        let route = [
+            shot(0, 0.0),
+            shot(500, 0.03),
+            shot(1300, 0.1),
+            shot(1340, 0.4),
+            shot(1380, 1.2),
+        ];
         assert_eq!(moves_from(&route), Duration::from_millis(1340));
-        assert_eq!(moves_from(&route[..3]), Duration::ZERO, "a route that never moves is measured whole");
+        assert_eq!(
+            moves_from(&route[..3]),
+            Duration::ZERO,
+            "a route that never moves is measured whole"
+        );
         assert_eq!(moves_from(&[]), Duration::ZERO);
     }
 
@@ -1311,16 +1650,37 @@ mod tests {
         let (shots, length) = parse(ROUTE).unwrap();
         assert_eq!(length, Duration::from_secs(4));
         assert_eq!(shots.len(), 2);
-        assert_eq!(shots[1], Shot { at: Duration::from_secs(2), camera: [3.0, 2.0, 3.0], turned: [0.1, 0.0, -3.0], fov: 60.0, player: [6.0, 5.0, 6.0] });
+        assert_eq!(
+            shots[1],
+            Shot {
+                at: Duration::from_secs(2),
+                camera: [3.0, 2.0, 3.0],
+                turned: [0.1, 0.0, -3.0],
+                fov: 60.0,
+                player: [6.0, 5.0, 6.0]
+            }
+        );
     }
 
     #[test]
     fn a_route_that_is_none_is_refused() {
         assert!(parse("something else\n").is_err());
-        assert!(parse("larp-benchmark-route 1\n0 0 0 0 0 0 0 0\nend 4000000\n").is_err(), "a route of the pad's");
-        assert!(parse("larp-benchmark-route 2\nshot 0 1 2 3 0 0 0 50 4 5 6\nshot 1 1 2 3 0 0 0 50 4 5 6\n").is_err(), "no end");
+        assert!(
+            parse("larp-benchmark-route 1\n0 0 0 0 0 0 0 0\nend 4000000\n").is_err(),
+            "a route of the pad's"
+        );
+        assert!(
+            parse(
+                "larp-benchmark-route 2\nshot 0 1 2 3 0 0 0 50 4 5 6\nshot 1 1 2 3 0 0 0 50 4 5 6\n"
+            )
+            .is_err(),
+            "no end"
+        );
         assert!(parse("larp-benchmark-route 2\nshot 0 1 2 3 0 0 0 50 4 5 6\nshot 1 1 2 3 0 0 0 50 4 5 6\nend 1000\n").is_err(), "too short");
-        assert!(parse("larp-benchmark-route 2\nshot 0 1 2 3 0 0 0 50 4 5\nend 4000000\n").is_err(), "a number short");
+        assert!(
+            parse("larp-benchmark-route 2\nshot 0 1 2 3 0 0 0 50 4 5\nend 4000000\n").is_err(),
+            "a number short"
+        );
         assert!(parse("larp-benchmark-route 2\nshot 9 1 2 3 0 0 0 50 4 5 6\nshot 3 1 2 3 0 0 0 50 4 5 6\nend 4000000\n").is_err(), "times that go back");
     }
 
@@ -1333,9 +1693,18 @@ mod tests {
         assert_eq!(half.player, [5.0, 5.0, 6.0]);
         assert_eq!(half.fov, 55.0);
         // From 3.0 to -3.0 the shorter way is through pi, not through nothing.
-        assert!((half.turned[2].abs() - std::f32::consts::PI).abs() < 1e-4, "{}", half.turned[2]);
+        assert!(
+            (half.turned[2].abs() - std::f32::consts::PI).abs() < 1e-4,
+            "{}",
+            half.turned[2]
+        );
         // Past the last frame: the last frame.
-        assert_eq!(shot_at(&shots, &mut next, Duration::from_secs(3)).unwrap().camera, [3.0, 2.0, 3.0]);
+        assert_eq!(
+            shot_at(&shots, &mut next, Duration::from_secs(3))
+                .unwrap()
+                .camera,
+            [3.0, 2.0, 3.0]
+        );
         assert_eq!(next, 1);
     }
 
@@ -1352,22 +1721,46 @@ mod tests {
         let mut next = 0;
         // Through the frames themselves.
         for (second, x) in [(1, 1.0), (2, 4.0)] {
-            assert_eq!(shot_at(&shots, &mut next, Duration::from_secs(second)).unwrap().camera[0], x);
+            assert_eq!(
+                shot_at(&shots, &mut next, Duration::from_secs(second))
+                    .unwrap()
+                    .camera[0],
+                x
+            );
         }
         // Between 1 s and 2 s the slopes are 2 m/s and 4 m/s (from the neighbours): the
         // curve is the parabola itself, 2.25 m at 1.5 s; a line would say 2.5 m.
         let mut next = 0;
-        let between = shot_at(&shots, &mut next, Duration::from_millis(1500)).unwrap().camera[0];
+        let between = shot_at(&shots, &mut next, Duration::from_millis(1500))
+            .unwrap()
+            .camera[0];
         assert!((between - 2.25).abs() < 1e-4, "{between}");
     }
 
     #[test]
     fn a_plan_names_the_weather_and_the_clock_or_a_sunny_noon() {
-        assert_eq!(parse_plan(""), Plan { weather: Some("am_sunny".to_owned()), clock: Some((12, 0)) });
-        let read = parse_plan("weather AM_Clear # as the title names it\nclock 25 0\nplace 2 1 2 3 0.5\n");
+        assert_eq!(
+            parse_plan(""),
+            Plan {
+                weather: Some("am_sunny".to_owned()),
+                clock: Some((12, 0))
+            }
+        );
+        let read =
+            parse_plan("weather AM_Clear # as the title names it\nclock 25 0\nplace 2 1 2 3 0.5\n");
         assert_eq!(read.weather.as_deref(), Some("am_clear"));
-        assert_eq!(read.clock, Some((12, 0)), "an hour there is not: the noon stays");
-        assert_eq!(parse_plan("weather none\nclock none\n"), Plan { weather: None, clock: None });
+        assert_eq!(
+            read.clock,
+            Some((12, 0)),
+            "an hour there is not: the noon stays"
+        );
+        assert_eq!(
+            parse_plan("weather none\nclock none\n"),
+            Plan {
+                weather: None,
+                clock: None
+            }
+        );
     }
 
     #[test]
@@ -1386,7 +1779,10 @@ mod tests {
         let r = result(&frames).unwrap();
         assert_eq!(r.frames, 1000);
         assert!((r.average - 1000.0 / 10.4).abs() < 0.01);
-        assert!((r.low_1 - 20.0).abs() < 0.01, "the longest 1 % are the ten of 50 ms");
+        assert!(
+            (r.low_1 - 20.0).abs() < 0.01,
+            "the longest 1 % are the ten of 50 ms"
+        );
         assert!((r.low_01 - 20.0).abs() < 0.01);
         assert!((r.least - 20.0).abs() < 0.01 && (r.most - 100.0).abs() < 0.01);
         assert!((r.median_ms - 10.0).abs() < 0.01 && (r.p99_ms - 50.0).abs() < 0.01);

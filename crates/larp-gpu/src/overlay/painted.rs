@@ -124,7 +124,12 @@ impl Recorder {
             busy: super::perf::busy(),
             vram: crate::host::host()
                 .and_then(|h| h.video_memory_groups())
-                .map(|g| (g[0][1] as f64 / (1u64 << 30) as f64, g[0][0] as f64 / (1u64 << 30) as f64)),
+                .map(|g| {
+                    (
+                        g[0][1] as f64 / (1u64 << 30) as f64,
+                        g[0][0] as f64 / (1u64 << 30) as f64,
+                    )
+                }),
             ram: crate::host::private_resident() as f64 / (1u64 << 30) as f64,
 
             height,

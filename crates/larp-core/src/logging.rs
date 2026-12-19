@@ -523,7 +523,10 @@ mod tests {
         let path = temp_log("async");
         let file = Some(Arc::new(open_log(&path).unwrap()));
         let queue = Arc::new(Queue::start(io::sink(), file.clone()).unwrap());
-        let writer = AsyncMakeWriter { queue: Some(queue.clone()), file };
+        let writer = AsyncMakeWriter {
+            queue: Some(queue.clone()),
+            file,
+        };
         let sub = with_writer(EnvFilter::new("info"), writer);
         tracing::subscriber::with_default(sub, || {
             tracing::info!("async line");

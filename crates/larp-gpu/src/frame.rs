@@ -107,7 +107,11 @@ pub fn apply_live_fps(fps: Option<u32>) {
     LIVE_OVERRIDE_US.store(us, Ordering::Relaxed);
     LIVE_OVERRIDE_UNTIL.store(until, Ordering::Release);
     let interval = Duration::from_micros(us);
-    tracing::info!(fps, ?interval, "frame interval: applied live frame_rate setting");
+    tracing::info!(
+        fps,
+        ?interval,
+        "frame interval: applied live frame_rate setting"
+    );
     set_clock_interval(interval);
 }
 
@@ -127,7 +131,9 @@ fn set_clock_interval(interval: Duration) {
 
 fn effective_interval_us(asked_us: u32) -> Duration {
     let override_us = LIVE_OVERRIDE_US.load(Ordering::Relaxed);
-    if override_us != 0 && FRAME.load(Ordering::Relaxed) <= LIVE_OVERRIDE_UNTIL.load(Ordering::Acquire) {
+    if override_us != 0
+        && FRAME.load(Ordering::Relaxed) <= LIVE_OVERRIDE_UNTIL.load(Ordering::Acquire)
+    {
         return Duration::from_micros(override_us);
     }
     if override_us != 0 {
@@ -154,7 +160,11 @@ pub(crate) extern "system" fn set_interval(
     _flags: u32,
 ) -> HRESULT {
     let interval = effective_interval_us(length);
-    tracing::info!(?interval, asked_us = length, "frame interval: asked by the title");
+    tracing::info!(
+        ?interval,
+        asked_us = length,
+        "frame interval: asked by the title"
+    );
     set_clock_interval(interval);
     S_OK
 }
@@ -245,10 +255,10 @@ pub(crate) extern "system" fn wait(
         // 33 ms cap), which frame generation shows as a judder.
         let begun = *LAST_BEGIN.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
-        wait = begun.map_or(Duration::ZERO, |b| (b + clock_interval()).saturating_duration_since(now));
-    } else if limit >= wait
-        && tick > last(kind).load(Ordering::Relaxed) + 1
-    {
+        wait = begun.map_or(Duration::ZERO, |b| {
+            (b + clock_interval()).saturating_duration_since(now)
+        });
+    } else if limit >= wait && tick > last(kind).load(Ordering::Relaxed) + 1 {
         tick -= 1;
         wait = Duration::ZERO;
     }
@@ -267,7 +277,13 @@ pub(crate) extern "system" fn wait(
             let now = Instant::now();
             let mut begun = LAST_BEGIN.lock().unwrap_or_else(|e| e.into_inner());
             let target = begun.map_or(now, |b| b + clock_interval());
-            *begun = Some(if now.saturating_duration_since(target) < Duration::from_millis(2) { target } else { now });
+            *begun = Some(
+                if now.saturating_duration_since(target) < Duration::from_millis(2) {
+                    target
+                } else {
+                    now
+                },
+            );
         }
         S_OK
     };
@@ -331,7 +347,10 @@ mod tests {
 
     #[test]
     fn sleep_spin_split_keeps_zero_overhead_and_caps_spin_tail_at_1500us() {
-        assert_eq!(sleep_spin_split(Duration::ZERO), (Duration::ZERO, Duration::ZERO));
+        assert_eq!(
+            sleep_spin_split(Duration::ZERO),
+            (Duration::ZERO, Duration::ZERO)
+        );
         assert_eq!(
             sleep_spin_split(Duration::from_micros(500)),
             (Duration::ZERO, Duration::from_micros(500))
@@ -346,7 +365,10 @@ mod tests {
         );
         assert_eq!(
             sleep_spin_split(SIXTIETH),
-            (Duration::from_micros(16_667 - 1500), Duration::from_micros(1500))
+            (
+                Duration::from_micros(16_667 - 1500),
+                Duration::from_micros(1500)
+            )
         );
 
         let t0 = Instant::now();

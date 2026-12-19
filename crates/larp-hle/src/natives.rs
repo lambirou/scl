@@ -103,7 +103,12 @@ struct Election {
     seen: Vec<(i64, i64, i64)>,
 }
 
-static ELECTION: Mutex<Election> = Mutex::new(Election { chosen: -1, chosen_seen: 0, start: -1, seen: Vec::new() });
+static ELECTION: Mutex<Election> = Mutex::new(Election {
+    chosen: -1,
+    chosen_seen: 0,
+    start: -1,
+    seen: Vec::new(),
+});
 
 /// How many natives are bound (0: none, the tick is not there).
 pub fn bound() -> usize {
@@ -136,7 +141,12 @@ unsafe fn raw(handler: usize, args: &[u64], ret: &mut [u64; 16]) {
     let mut cells = [0u64; 32];
     let argc = args.len().min(cells.len());
     cells[..argc].copy_from_slice(&args[..argc]);
-    let mut context = Context { args: cells.as_mut_ptr(), ret: ret.as_mut_ptr(), argc: argc as i32, retc: 4 };
+    let mut context = Context {
+        args: cells.as_mut_ptr(),
+        ret: ret.as_mut_ptr(),
+        argc: argc as i32,
+        retc: 4,
+    };
     // SAFETY: the caller's promise; the context lives through the call.
     unsafe { std::mem::transmute::<usize, Handler>(handler)(&mut context) };
 }
@@ -174,12 +184,19 @@ pub fn as_int(cell: u64) -> i32 {
 
 /// A vector as its two argument cells.
 pub fn vector(v: [f32; 3]) -> [u64; 2] {
-    [u64::from(v[0].to_bits()) | (u64::from(v[1].to_bits()) << 32), u64::from(v[2].to_bits())]
+    [
+        u64::from(v[0].to_bits()) | (u64::from(v[1].to_bits()) << 32),
+        u64::from(v[2].to_bits()),
+    ]
 }
 
 /// A vector from the first two return cells.
 pub fn as_vector(ret: &[u64; 16]) -> [f32; 3] {
-    [f32::from_bits(ret[0] as u32), f32::from_bits((ret[0] >> 32) as u32), f32::from_bits(ret[1] as u32)]
+    [
+        f32::from_bits(ret[0] as u32),
+        f32::from_bits((ret[0] >> 32) as u32),
+        f32::from_bits(ret[1] as u32),
+    ]
 }
 
 /// The player's ped, in the tick; none while there is none.
@@ -190,7 +207,10 @@ pub fn player() -> Option<Entity> {
 
 /// Where an entity is, in the tick.
 pub fn position(entity: Entity) -> Option<[f32; 3]> {
-    Some(as_vector(&call(GET_ENTITY_COORDS, &[entity[0], entity[1], 0])?))
+    Some(as_vector(&call(
+        GET_ENTITY_COORDS,
+        &[entity[0], entity[1], 0],
+    )?))
 }
 
 /// Whether the tick is for this call: of the elected thread (electing one first).
@@ -203,7 +223,10 @@ fn elected(e: &mut Election, frame: i64, thread: i64) -> bool {
         if frame - e.chosen_seen < LOST_FRAMES {
             return false;
         }
-        tracing::info!(thread = e.chosen, "natives: the title's script thread ended; another is elected");
+        tracing::info!(
+            thread = e.chosen,
+            "natives: the title's script thread ended; another is elected"
+        );
         e.chosen = -1;
         e.start = -1;
     }
@@ -223,7 +246,11 @@ fn elected(e: &mut Election, frame: i64, thread: i64) -> bool {
         return false;
     }
     // The one that called on the most frames; of equals, the lowest id.
-    let best = *e.seen.iter().max_by(|x, y| x.1.cmp(&y.1).then(y.0.cmp(&x.0))).expect("not empty");
+    let best = *e
+        .seen
+        .iter()
+        .max_by(|x, y| x.1.cmp(&y.1).then(y.0.cmp(&x.0)))
+        .expect("not empty");
     e.chosen = best.0;
     e.chosen_seen = frame;
     tracing::info!(
@@ -260,7 +287,10 @@ fn tick(frame_count: usize, this_thread: usize) {
         i64::from(as_int(ret[0]))
     };
     let frame = int(frame_count);
-    let (any, chosen) = (LAST_ANY.load(Relaxed) != frame, LAST_FRAME.load(Relaxed) != frame);
+    let (any, chosen) = (
+        LAST_ANY.load(Relaxed) != frame,
+        LAST_FRAME.load(Relaxed) != frame,
+    );
     if !any && !chosen {
         return;
     }
@@ -279,11 +309,21 @@ fn tick(frame_count: usize, this_thread: usize) {
             RAN_FROM.store(frame, Relaxed);
             RAN.store(1, Relaxed);
         } else if RAN.fetch_add(1, Relaxed) + 1 >= 1800 {
-            tracing::info!(frames = RAN.load(Relaxed), of = frame - from + 1, "natives: the frame's routine ran in this many game frames");
+            tracing::info!(
+                frames = RAN.load(Relaxed),
+                of = frame - from + 1,
+                "natives: the frame's routine ran in this many game frames"
+            );
             RAN_FROM.store(-1, Relaxed);
         }
     }
-    if !chosen || !elected(&mut ELECTION.lock().unwrap_or_else(|e| e.into_inner()), frame, thread) {
+    if !chosen
+        || !elected(
+            &mut ELECTION.lock().unwrap_or_else(|e| e.into_inner()),
+            frame,
+            thread,
+        )
+    {
         return;
     }
     LAST_FRAME.store(frame, Relaxed);
@@ -304,7 +344,9 @@ unsafe extern "C" fn before(regs: *mut Regs) {
     if context.is_null() || unsafe { (*context).argc } < 0 {
         return;
     }
-    let Some(&(frame_count, this_thread)) = TICK_HANDLERS.get() else { return };
+    let Some(&(frame_count, this_thread)) = TICK_HANDLERS.get() else {
+        return;
+    };
     if TICKING.swap(true, std::sync::atomic::Ordering::Acquire) {
         return;
     }
@@ -328,7 +370,10 @@ unsafe fn image(base: usize) -> Option<((u32, u32), &'static [[u32; 3]])> {
         let optional_size = usize::from((pe as *const u16).add(10).read_unaligned());
         let optional = pe + 24;
         // PE32+: the data directories start at 112; the exception table is the fourth.
-        let (table, size) = (read(optional + 112 + 3 * 8) as usize, read(optional + 112 + 3 * 8 + 4) as usize);
+        let (table, size) = (
+            read(optional + 112 + 3 * 8) as usize,
+            read(optional + 112 + 3 * 8 + 4) as usize,
+        );
         let mut text = None;
         for i in 0..sections {
             let header = optional + optional_size + i * 40;
@@ -350,15 +395,23 @@ unsafe fn scan(base: usize) -> HashMap<u64, usize> {
     let mut natives = HashMap::new();
     let mut seen: HashMap<u64, u32> = HashMap::new();
     // SAFETY: the caller's image.
-    let Some(((t0, t1), functions)) = (unsafe { image(base) }) else { return natives };
+    let Some(((t0, t1), functions)) = (unsafe { image(base) }) else {
+        return natives;
+    };
     for &[begin, end, _] in functions {
         if begin < t0 || end > t1 || end - begin < 0x10 {
             continue;
         }
         let length = (end - begin).min(0x50) as usize;
         // SAFETY: a function of the mapped `.text`.
-        let f = unsafe { std::slice::from_raw_parts((base + begin as usize) as *const u8, (end - begin) as usize) };
-        let Some(o) = (0..length.saturating_sub(3)).find(|&o| f[o..o + 4] == [0x83, 0x79, 0x10, 0x00]) else { continue };
+        let f = unsafe {
+            std::slice::from_raw_parts((base + begin as usize) as *const u8, (end - begin) as usize)
+        };
+        let Some(o) =
+            (0..length.saturating_sub(3)).find(|&o| f[o..o + 4] == [0x83, 0x79, 0x10, 0x00])
+        else {
+            continue;
+        };
         // The `js` behind it, short or near, and where it goes.
         let mut target = None;
         for k in o + 4..(o + 16).min(f.len().saturating_sub(6)) {
@@ -372,11 +425,16 @@ unsafe fn scan(base: usize) -> HashMap<u64, usize> {
                 break;
             }
         }
-        let Some(target) = target.filter(|&t| t >= i64::from(t0) && t + 24 <= i64::from(t1)) else { continue };
+        let Some(target) = target.filter(|&t| t >= i64::from(t0) && t + 24 <= i64::from(t1)) else {
+            continue;
+        };
         // SAFETY: inside the mapped `.text`, by the check above.
-        let cold = unsafe { std::slice::from_raw_parts((base as i64 + target) as usize as *const u8, 24) };
+        let cold =
+            unsafe { std::slice::from_raw_parts((base as i64 + target) as usize as *const u8, 24) };
         // `mov r64, imm64`: the id.
-        if let Some(k) = (0..14).find(|&k| matches!(cold[k], 0x48 | 0x49) && (0xB8..=0xBF).contains(&cold[k + 1])) {
+        if let Some(k) = (0..14)
+            .find(|&k| matches!(cold[k], 0x48 | 0x49) && (0xB8..=0xBF).contains(&cold[k + 1]))
+        {
             let id = u64::from_le_bytes(cold[k + 2..k + 10].try_into().expect("eight bytes"));
             let count = seen.entry(id).or_insert(0);
             *count += 1;
@@ -396,7 +454,8 @@ unsafe fn scan(base: usize) -> HashMap<u64, usize> {
 /// itself if those are under five bytes. None of them depends on where it runs. `None` if
 /// the entry is not of that form.
 fn prologue(entry: &[u8]) -> Option<&[u8]> {
-    let cmp = (0..entry.len().saturating_sub(3)).find(|&o| entry[o..o + 4] == [0x83, 0x79, 0x10, 0x00])?;
+    let cmp = (0..entry.len().saturating_sub(3))
+        .find(|&o| entry[o..o + 4] == [0x83, 0x79, 0x10, 0x00])?;
     let mut at = 0;
     while at < cmp {
         at += match &entry[at..cmp] {
@@ -414,7 +473,11 @@ fn prologue(entry: &[u8]) -> Option<&[u8]> {
     if at != cmp {
         return None;
     }
-    Some(if cmp >= 5 { &entry[..cmp] } else { &entry[..cmp + 4] })
+    Some(if cmp >= 5 {
+        &entry[..cmp]
+    } else {
+        &entry[..cmp + 4]
+    })
 }
 
 /// Binds the title's natives and puts the tick in front of `PLAYER_PED_ID`'s handler; the
@@ -426,9 +489,11 @@ fn prologue(entry: &[u8]) -> Option<&[u8]> {
 pub unsafe fn install(base: usize) {
     // SAFETY: the caller's image.
     let natives = unsafe { scan(base) };
-    let (Some(&ped), Some(&frame_count), Some(&this_thread)) =
-        (natives.get(&PLAYER_PED_ID), natives.get(&GET_FRAME_COUNT), natives.get(&GET_ID_OF_THIS_THREAD))
-    else {
+    let (Some(&ped), Some(&frame_count), Some(&this_thread)) = (
+        natives.get(&PLAYER_PED_ID),
+        natives.get(&GET_FRAME_COUNT),
+        natives.get(&GET_ID_OF_THIS_THREAD),
+    ) else {
         tracing::warn!(
             bound = natives.len(),
             "natives: PLAYER_PED_ID, GET_FRAME_COUNT or GET_ID_OF_THIS_THREAD was not found in this title; no tick, the benchmark starts where the player stands"
@@ -454,21 +519,31 @@ pub unsafe fn install(base: usize) {
             // The frame's routine also in front of natives that are called often.
             let mut often = 0;
             for id in OFTEN {
-                let Some(&handler) = natives.get(&id) else { continue };
+                let Some(&handler) = natives.get(&id) else {
+                    continue;
+                };
                 // SAFETY: the handler's first bytes, in the mapped `.text`.
                 let entry = unsafe { std::slice::from_raw_parts(handler as *const u8, 0x20) };
-                let Some(opening) = self::prologue(entry).map(<[u8]>::to_vec) else { continue };
+                let Some(opening) = self::prologue(entry).map(<[u8]>::to_vec) else {
+                    continue;
+                };
                 // SAFETY: as for `PLAYER_PED_ID` above.
                 if unsafe { hook_entry(handler, &opening, before) }.is_ok() {
                     often += 1;
                 }
             }
-            tracing::info!(often, of = OFTEN.len(), "natives: the frame's routine is in front of these natives too");
+            tracing::info!(
+                often,
+                of = OFTEN.len(),
+                "natives: the frame's routine is in front of these natives too"
+            );
             let _ = NATIVES.set(natives);
             on_tick(crate::modules::gameinput::bench::tick);
             on_frame(crate::modules::gameinput::bench::frame);
         }
-        Err(e) => tracing::warn!(%e, "natives: the tick could not be put in; the benchmark starts where the player stands"),
+        Err(e) => {
+            tracing::warn!(%e, "natives: the tick could not be put in; the benchmark starts where the player stands")
+        }
     }
 }
 
@@ -479,23 +554,37 @@ mod tests {
     #[test]
     fn the_prologue_is_the_pushes_and_the_stack_in_front_of_the_count() {
         // push rsi; push rdi; push rbx; sub rsp, 30h; cmp dword [rcx+10h], 0; mov rsi, rcx; js
-        let ped = [0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x83, 0x79, 0x10, 0x00, 0x48, 0x89, 0xCE, 0x78, 0x37];
+        let ped = [
+            0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x83, 0x79, 0x10, 0x00, 0x48, 0x89, 0xCE,
+            0x78, 0x37,
+        ];
         assert_eq!(prologue(&ped), Some(&ped[..7]));
         // push rsi; sub rsp, 20h: five bytes, enough for the jump.
-        let frames = [0x56, 0x48, 0x83, 0xEC, 0x20, 0x83, 0x79, 0x10, 0x00, 0x48, 0x89, 0xCE, 0x78, 0x14];
+        let frames = [
+            0x56, 0x48, 0x83, 0xEC, 0x20, 0x83, 0x79, 0x10, 0x00, 0x48, 0x89, 0xCE, 0x78, 0x14,
+        ];
         assert_eq!(prologue(&frames), Some(&frames[..5]));
         // sub rsp, 28h alone is four: the cmp goes with it.
-        let short = [0x48, 0x83, 0xEC, 0x28, 0x83, 0x79, 0x10, 0x00, 0x78, 0x10, 0x90, 0x90];
+        let short = [
+            0x48, 0x83, 0xEC, 0x28, 0x83, 0x79, 0x10, 0x00, 0x78, 0x10, 0x90, 0x90,
+        ];
         assert_eq!(prologue(&short), Some(&short[..8]));
         // Anything else in front of the cmp: refused.
-        let other = [0x48, 0x89, 0x5C, 0x24, 0x08, 0x83, 0x79, 0x10, 0x00, 0x78, 0x10, 0x90];
+        let other = [
+            0x48, 0x89, 0x5C, 0x24, 0x08, 0x83, 0x79, 0x10, 0x00, 0x78, 0x10, 0x90,
+        ];
         assert_eq!(prologue(&other), None);
         assert_eq!(prologue(&[0x90; 16]), None);
     }
 
     #[test]
     fn the_thread_that_calls_on_the_most_frames_is_elected_and_replaced_when_it_ends() {
-        let mut e = Election { chosen: -1, chosen_seen: 0, start: -1, seen: Vec::new() };
+        let mut e = Election {
+            chosen: -1,
+            chosen_seen: 0,
+            start: -1,
+            seen: Vec::new(),
+        };
         // Thread 7 calls every frame, thread 9 every third.
         for frame in 0..ELECT_FRAMES {
             assert!(!elected(&mut e, frame, 7));
@@ -503,7 +592,10 @@ mod tests {
                 assert!(!elected(&mut e, frame, 9));
             }
         }
-        assert!(!elected(&mut e, ELECT_FRAMES, 9), "the election ends with 7 chosen, not the caller");
+        assert!(
+            !elected(&mut e, ELECT_FRAMES, 9),
+            "the election ends with 7 chosen, not the caller"
+        );
         assert_eq!(e.chosen, 7);
         assert!(elected(&mut e, ELECT_FRAMES + 1, 7));
         // 7 ends: after the frames it may be away, another is elected.

@@ -21,15 +21,22 @@ fn main() {
     passes();
     println!("cargo:rerun-if-changed=src/shader_cache.rs");
     println!("cargo:rerun-if-changed=../larp-shader/src_hash.rs");
-    let root = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+    let root =
+        std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let digest = src_hash::digest(&root, &[std::path::PathBuf::from("src/shader_cache.rs")])
         .expect("src/shader_cache.rs read");
     println!("cargo:rustc-env=LARP_SHADER_CACHE_SOURCE={digest}");
     // The translation manifest verifies another shader_cache.rs: the shader
     // cache keys on the sources then (`shader_cache::keyed_by`).
     println!("cargo:rerun-if-changed=../larp-shader/translation-manifest.txt");
-    let manifest = std::fs::read_to_string(root.join("../larp-shader/translation-manifest.txt")).unwrap_or_default();
-    if manifest.lines().find_map(|l| l.strip_prefix("cache_source ")).map(str::trim) != Some(digest.as_str()) {
+    let manifest = std::fs::read_to_string(root.join("../larp-shader/translation-manifest.txt"))
+        .unwrap_or_default();
+    if manifest
+        .lines()
+        .find_map(|l| l.strip_prefix("cache_source "))
+        .map(str::trim)
+        != Some(digest.as_str())
+    {
         println!(
             "cargo:warning=larp-gpu: the translation manifest is not for this shader_cache.rs; the shader cache keys on \
              the sources (run the check tool, shader_manifest, before a release)"
@@ -72,8 +79,12 @@ fn main() {
         .include("d3d12ma")
         .file("d3d12ma/D3D12MemAlloc.cpp")
         .file("d3d12ma/shim.cpp")
-        .warnings(false)
-        .compile("larp_d3d12ma");
+        .warnings(false);
+    // Unwind the shim's lock guards when allocation throws.
+    if build.get_compiler().is_like_msvc() {
+        build.flag("/EHsc");
+    }
+    build.compile("larp_d3d12ma");
     cc::Build::new()
         .file("d3d12ma/seh_guard.c")
         .warnings(false)
@@ -106,13 +117,22 @@ fn dxc() -> PathBuf {
 /// Output, shader (`ffx_frameinterpolation_<shader>.hlsl`), extra define.
 const PASSES: [(&str, &str, Option<&str>); 4] = [
     ("disocclusion.dxil", "disocclusion_mask_pass", None),
-    ("disocclusion-inverted.dxil", "disocclusion_mask_pass", Some("FFX_FRAMEINTERPOLATION_OPTION_INVERTED_DEPTH=1")),
+    (
+        "disocclusion-inverted.dxil",
+        "disocclusion_mask_pass",
+        Some("FFX_FRAMEINTERPOLATION_OPTION_INVERTED_DEPTH=1"),
+    ),
     ("interpolation.dxil", "pass", None),
-    ("interpolation-no-edge.dxil", "pass", Some("LARP_NO_EDGE_FADE=1")),
+    (
+        "interpolation-no-edge.dxil",
+        "pass",
+        Some("LARP_NO_EDGE_FADE=1"),
+    ),
 ];
 
 fn passes() {
-    let fsr3 = Path::new(env!("CARGO_MANIFEST_DIR")).join("ffx/Kits/FidelityFX/framegeneration/fsr3");
+    let fsr3 =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("ffx/Kits/FidelityFX/framegeneration/fsr3");
     let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
     println!("cargo:rerun-if-changed=ffx");
     println!("cargo:rerun-if-env-changed=DXC");
@@ -122,17 +142,41 @@ fn passes() {
             .iter()
             .map(|&(name, shader, define)| {
                 let (fsr3, to, compiler) = (&fsr3, out.join(name), &compiler);
-                scope.spawn(move || compile(compiler, fsr3, shader, define, &to).map_err(|e| format!("{name}: {e}")))
+                scope.spawn(move || {
+                    compile(compiler, fsr3, shader, define, &to).map_err(|e| format!("{name}: {e}"))
+                })
             })
             .collect();
-        jobs.into_iter().filter_map(|job| job.join().unwrap().err()).collect()
+        jobs.into_iter()
+            .filter_map(|job| job.join().unwrap().err())
+            .collect()
     });
-    assert!(failed.is_empty(), "frame-interpolation passes:\n{}", failed.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "frame-interpolation passes:\n{}",
+        failed.join("\n")
+    );
 }
 
-fn compile(dxc: &Path, fsr3: &Path, shader: &str, define: Option<&str>, to: &Path) -> Result<(), String> {
+fn compile(
+    dxc: &Path,
+    fsr3: &Path,
+    shader: &str,
+    define: Option<&str>,
+    to: &Path,
+) -> Result<(), String> {
     let mut command = Command::new(dxc);
-    command.args(["-nologo", "-T", "cs_6_2", "-E", "CS", "-O3", "-HV", "2018", "-Qstrip_rootsignature"]);
+    command.args([
+        "-nologo",
+        "-T",
+        "cs_6_2",
+        "-E",
+        "CS",
+        "-O3",
+        "-HV",
+        "2018",
+        "-Qstrip_rootsignature",
+    ]);
     command.args(["-DFFX_GPU=1", "-DFFX_HLSL=1", "-DFFX_HALF=0"]);
     if let Some(define) = define {
         command.arg(format!("-D{define}"));
@@ -142,9 +186,16 @@ fn compile(dxc: &Path, fsr3: &Path, shader: &str, define: Option<&str>, to: &Pat
         .arg(fsr3.join("include/gpu"))
         .arg("-Fo")
         .arg(to)
-        .arg(fsr3.join(format!("internal/shaders/ffx_frameinterpolation_{shader}.hlsl")))
+        .arg(fsr3.join(format!(
+            "internal/shaders/ffx_frameinterpolation_{shader}.hlsl"
+        )))
         .output()
-        .map_err(|e| format!("dxc ({}) did not start: {e}; name the compiler in DXC", dxc.display()))?;
+        .map_err(|e| {
+            format!(
+                "dxc ({}) did not start: {e}; name the compiler in DXC",
+                dxc.display()
+            )
+        })?;
     if !run.status.success() {
         return Err(String::from_utf8_lossy(&run.stderr).into_owned());
     }
@@ -153,7 +204,10 @@ fn compile(dxc: &Path, fsr3: &Path, shader: &str, define: Option<&str>, to: &Pat
         return Err("not a DXBC container".into());
     }
     if bytes[4..20].iter().all(|&b| b == 0) {
-        return Err(format!("unsigned (zero checksum): no dxil.dll beside {}", dxc.display()));
+        return Err(format!(
+            "unsigned (zero checksum): no dxil.dll beside {}",
+            dxc.display()
+        ));
     }
     Ok(())
 }

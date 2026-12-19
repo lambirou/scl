@@ -215,7 +215,11 @@ fn instruction(code: &[u8], offset: usize) -> Result<Instruction, ShaderError> {
             0x3F => {
                 let opcode = (w >> 9) & 0xFF;
                 // v_nop, v_pipeflush and v_clrexcp ignore SRC0.
-                let len = if matches!(opcode, 0x00 | 0x1b | 0x41) { 1 } else { 1 + extra };
+                let len = if matches!(opcode, 0x00 | 0x1b | 0x41) {
+                    1
+                } else {
+                    1 + extra
+                };
                 (Encoding::Vop1, opcode, len)
             }
             0x3E => (Encoding::Vopc, (w >> 17) & 0xFF, 1 + extra),
@@ -412,8 +416,15 @@ mod tests {
                 0x180..0x200 => (t::VOP1, op - 0x180),
                 _ => (t::VOP3, op),
             };
-            let expected = tbl.binary_search_by_key(&adj, |&(o, _)| o).ok().map(|i| tbl[i].1);
-            assert_eq!(name(Encoding::Vop3, op), expected, "Vop3 mismatch at {op:#x}");
+            let expected = tbl
+                .binary_search_by_key(&adj, |&(o, _)| o)
+                .ok()
+                .map(|i| tbl[i].1);
+            assert_eq!(
+                name(Encoding::Vop3, op),
+                expected,
+                "Vop3 mismatch at {op:#x}"
+            );
         }
         assert_eq!(name(Encoding::Exp, 0), Some("exp"));
     }
@@ -439,9 +450,10 @@ mod tests {
                 "v_qsad_pk_u16_u8" | "v_mqsad_pk_u16_u8" => (2, [2, 1, 2]),
                 "v_mqsad_u32_u8" => (4, [2, 1, 4]),
                 "v_frexp_exp_i32_f64" => (1, [2; 3]),
-                _ if parts.len() == 4 && parts[1] == "cvt" => {
-                    (fields::type_dwords(parts[2]), [fields::type_dwords(parts[3]); 3])
-                }
+                _ if parts.len() == 4 && parts[1] == "cvt" => (
+                    fields::type_dwords(parts[2]),
+                    [fields::type_dwords(parts[3]); 3],
+                ),
                 _ => {
                     let n = fields::type_dwords(parts.last().copied().unwrap_or(""));
                     (n, [n; 3])

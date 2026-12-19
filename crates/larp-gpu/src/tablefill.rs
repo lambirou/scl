@@ -77,7 +77,12 @@ pub fn filled(table: u64, layout: u64) {
     add(N::Fills, 1);
     if layout != 0 {
         // SAFETY: the layout the title's fill has just read, title data.
-        let [a, b] = unsafe { [((layout + 10) as *const u8).read(), ((layout + 12) as *const u8).read()] };
+        let [a, b] = unsafe {
+            [
+                ((layout + 10) as *const u8).read(),
+                ((layout + 12) as *const u8).read(),
+            ]
+        };
         if a | b != 0 {
             add(N::OddLayouts, 1);
             static ONCE: std::sync::Once = std::sync::Once::new();
@@ -107,7 +112,9 @@ pub(crate) fn noted(table: u64) -> Option<u64> {
 /// What describes `table`, bound with no fill of the calling thread's
 /// before it: the persistent table at that address, else nothing.
 pub(crate) fn unfilled(table: u64) -> Described {
-    persistent().and_then(|p| p.at(table)).map_or(Described::None, Described::Persistent)
+    persistent()
+        .and_then(|p| p.at(table))
+        .map_or(Described::None, Described::Persistent)
 }
 
 /// The size in slots of the table `described` describes, with its entries
@@ -208,7 +215,9 @@ mod layout_tests {
         layout[13] = 1;
         layout[26] = 1;
         layout[30] = 4;
-        let decode = |layout: &[u8], out: &mut Vec<u32>| entries(Described::Transient(layout.as_ptr() as u64), out);
+        let decode = |layout: &[u8], out: &mut Vec<u32>| {
+            entries(Described::Transient(layout.as_ptr() as u64), out)
+        };
         let mut decoded = vec![99];
         assert_eq!(decode(&layout, &mut decoded), Some(6));
         assert_eq!(decode(&layout, &mut decoded), Some(6));
@@ -242,8 +251,17 @@ static OBJECTS: [AtomicUsize; 5] = [const { AtomicUsize::new(0) }; 5];
 /// makes them all in one call at its init and then sets the byte at `made`:
 /// the array is read once that byte is set. Called by the front end before
 /// the title runs.
-pub fn persistent_tables(array: usize, count: usize, made: usize, layout_at: usize, table_at: usize) {
-    for (slot, value) in OBJECTS.iter().zip([array, count, made, layout_at, table_at]) {
+pub fn persistent_tables(
+    array: usize,
+    count: usize,
+    made: usize,
+    layout_at: usize,
+    table_at: usize,
+) {
+    for (slot, value) in OBJECTS
+        .iter()
+        .zip([array, count, made, layout_at, table_at])
+    {
         slot.store(value, Relaxed);
     }
 }
@@ -270,7 +288,37 @@ impl Persistent {
     /// The index of the table that begins at `table`.
     fn at(&self, table: u64) -> Option<u32> {
         let i = self.tables.partition_point(|t| t.start < table);
-        self.tables.get(i).filter(|t| t.start == table).map(|t| t.index)
+        self.tables
+            .get(i)
+            .filter(|t| t.start == table)
+            .map(|t| t.index)
+    }
+
+    /// Whether `[dst, end)` can meet a table at all.
+    #[inline]
+    fn near(&self, dst: u64, end: u64) -> bool {
+        end > self.low && dst < self.high
+    }
+
+    /// The tables `[dst, end)` meets. They are disjoint: from the last that
+    /// begins at or before `dst`.
+    fn met(&self, dst: u64, end: u64) -> impl Iterator<Item = &Table> {
+        let from = self
+            .tables
+            .partition_point(|t| t.start <= dst)
+            .saturating_sub(1);
+        self.tables[from..]
+            .iter()
+            .take_while(move |t| t.start < end)
+            .filter(move |t| t.end > dst)
+    }
+
+    /// Moves the count of writes of each table `[dst, end)` meets.
+    #[inline(never)]
+    fn moved(&self, dst: u64, end: u64) {
+        for t in self.met(dst, end) {
+            self.writes[t.index as usize].fetch_add(1, Relaxed);
+        }
     }
 }
 
@@ -284,7 +332,8 @@ fn persistent() -> Option<&'static Persistent> {
     }
     let [array, count, made, layout_at, table_at] = OBJECTS.each_ref().map(|a| a.load(Relaxed));
     // SAFETY: a byte of the title's image, which the front end placed.
-    if array == 0 || count == 0 || made == 0 || unsafe { (made as *const u8).read_volatile() } == 0 {
+    if array == 0 || count == 0 || made == 0 || unsafe { (made as *const u8).read_volatile() } == 0
+    {
         return None;
     }
     let mut tables = Vec::with_capacity(count);
@@ -298,7 +347,10 @@ fn persistent() -> Option<&'static Persistent> {
         // SAFETY: a table object the title made, which lives until its
         // shutdown.
         let (layout, start) = unsafe {
-            (((object + layout_at) as *const u64).read() & !3, ((object + table_at) as *const u64).read())
+            (
+                ((object + layout_at) as *const u64).read() & !3,
+                ((object + table_at) as *const u64).read(),
+            )
         };
         if layout == 0 || start == 0 {
             continue;
@@ -306,12 +358,25 @@ fn persistent() -> Option<&'static Persistent> {
         // SAFETY: the object's layout, title data.
         let slots = u64::from(unsafe { ((layout + 8) as *const u16).read_unaligned() });
         layouts[i] = layout;
-        tables.push(Table { start, end: start + 32 * slots, index: i as u32 });
+        tables.push(Table {
+            start,
+            end: start + 32 * slots,
+            index: i as u32,
+        });
     }
     tables.sort_by_key(|t| t.start);
-    let (low, high) = (tables.first().map_or(0, |t| t.start), tables.iter().map(|t| t.end).max().unwrap_or(0));
+    let (low, high) = (
+        tables.first().map_or(0, |t| t.start),
+        tables.iter().map(|t| t.end).max().unwrap_or(0),
+    );
     let writes = (0..count).map(|_| AtomicU64::new(0)).collect();
-    let p = PERSISTENT.get_or_init(|| Persistent { tables, layouts, writes, low, high });
+    let p = PERSISTENT.get_or_init(|| Persistent {
+        tables,
+        layouts,
+        writes,
+        low,
+        high,
+    });
     tracing::debug!(
         tables = p.tables.len(),
         "descriptor tables: the persistent ones read from the title's table objects, {:#x} to {:#x}",
@@ -323,47 +388,103 @@ fn persistent() -> Option<&'static Persistent> {
 
 /// The count of writes into persistent table `i` so far.
 pub(crate) fn writes(i: u32) -> u64 {
-    PERSISTENT.get().and_then(|p| p.writes.get(i as usize)).map_or(0, |w| w.load(Relaxed))
+    PERSISTENT
+        .get()
+        .and_then(|p| p.writes.get(i as usize))
+        .map_or(0, |w| w.load(Relaxed))
 }
 
 /// The device is about to write the view descriptors `[dst, dst + len)`
 /// (bytes): in a rewrite of a global table, each persistent table they meet is
 /// kept from draws until the rewrite ends.
+///
+/// Asked for every view the title makes, nearly all of them outside a
+/// rewrite: only the thread's flag is read in the caller, and the frame the
+/// search needs is set up in a function of its own.
+#[inline]
 pub(crate) fn will_write(dst: u64, len: u64) {
-    if !crate::list::tables_rewriting() {
-        return;
+    if crate::list::tables_rewriting() {
+        rewrite_will_write(dst, len);
     }
+}
+
+/// [`will_write`] on a thread that rewrites a global table.
+#[inline(never)]
+fn rewrite_will_write(dst: u64, len: u64) {
     let Some(p) = persistent() else {
         return;
     };
     let end = dst + len;
-    if end <= p.low || dst >= p.high {
-        return;
-    }
-    let from = p.tables.partition_point(|t| t.start <= dst).saturating_sub(1);
-    for t in p.tables[from..].iter().take_while(|t| t.start < end) {
-        if t.end > dst {
-            crate::list::table_writing(t.index);
-        }
+    if p.near(dst, end) {
+        p.met(dst, end)
+            .for_each(|t| crate::list::table_writing(t.index));
     }
 }
 
 /// The device wrote the view descriptors `[dst, dst + len)` (bytes): each
 /// persistent table it meets has its count of writes moved.
+#[inline]
 pub(crate) fn written(dst: u64, len: u64) {
     let Some(p) = PERSISTENT.get() else {
         return;
     };
     let end = dst + len;
-    if end <= p.low || dst >= p.high {
-        return;
+    if p.near(dst, end) {
+        p.moved(dst, end);
     }
-    // Tables are disjoint: from the last that begins at or before `dst`.
-    let from = p.tables.partition_point(|t| t.start <= dst).saturating_sub(1);
-    for t in p.tables[from..].iter().take_while(|t| t.start < end) {
-        if t.end > dst {
-            p.writes[t.index as usize].fetch_add(1, Relaxed);
+}
+
+#[cfg(test)]
+mod persistent_tests {
+    use super::*;
+
+    /// Tables 3 and 1 of the title's array, side by side, and 0 after a gap.
+    fn tables() -> Persistent {
+        let table = |start, end, index| Table { start, end, index };
+        Persistent {
+            tables: vec![
+                table(0x1000, 0x1040, 3),
+                table(0x1040, 0x1060, 1),
+                table(0x2000, 0x2080, 0),
+            ],
+            layouts: vec![0; 4].into_boxed_slice(),
+            writes: (0..4).map(|_| AtomicU64::new(0)).collect(),
+            low: 0x1000,
+            high: 0x2080,
         }
+    }
+
+    #[test]
+    fn a_write_meets_exactly_the_tables_it_overlaps() {
+        let p = tables();
+        // The definition, for every range of slots over and around them.
+        for dst in (0xFC0..0x20C0u64).step_by(0x20) {
+            for len in [1, 0x20, 0x40, 0x80, 0x1000] {
+                let end = dst + len;
+                let expected: Vec<u32> = p
+                    .tables
+                    .iter()
+                    .filter(|t| t.start < end && t.end > dst)
+                    .map(|t| t.index)
+                    .collect();
+                let met: Vec<u32> = p.met(dst, end).map(|t| t.index).collect();
+                assert_eq!(met, expected, "{dst:#x}+{len:#x}");
+                assert!(
+                    p.near(dst, end) || expected.is_empty(),
+                    "{dst:#x}+{len:#x} passed over"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn each_table_met_has_its_own_count_moved_once() {
+        let p = tables();
+        p.moved(0x1020, 0x1060);
+        p.moved(0x1040, 0x1041);
+        p.moved(0x1800, 0x1820);
+        let counts: Vec<u64> = p.writes.iter().map(|w| w.load(Relaxed)).collect();
+        assert_eq!(counts, [0, 2, 0, 1]);
     }
 }
 
@@ -570,7 +691,10 @@ fn carry_check_text(_v: &[f64; COUNTS]) -> String {
 #[cfg(feature = "diagnostics")]
 pub(crate) fn line(frames: f64) {
     static SEEN: Mutex<[u64; COUNTS]> = Mutex::new([0; COUNTS]);
-    tracing::debug!("  descriptor tables from the title's fills per frame: {}", text(&since(&SEEN, frames)));
+    tracing::debug!(
+        "  descriptor tables from the title's fills per frame: {}",
+        text(&since(&SEEN, frames))
+    );
 }
 
 /// Behind the report of the card's time (`LARP_CARD_TIMES`): the counts

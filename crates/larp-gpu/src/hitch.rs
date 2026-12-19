@@ -117,7 +117,11 @@ fn long(us: u64, usual: u64) -> bool {
 /// The usual frame after one of `us`: follows slowly, and a long frame
 /// counts as twice the usual one, so a hitch does not hide the next.
 fn follow(usual: u64, us: u64) -> u64 {
-    if usual == 0 { us } else { (usual * 15 + us.min(usual * 2)) / 16 }
+    if usual == 0 {
+        us
+    } else {
+        (usual * 15 + us.min(usual * 2)) / 16
+    }
 }
 
 /// A frame was presented `us` microseconds after the one before; of them the
@@ -125,8 +129,12 @@ fn follow(usual: u64, us: u64) -> u64 {
 pub(crate) fn frame(us: u64, idle: u64) {
     static USUAL: AtomicU64 = AtomicU64::new(0);
     static SAID: AtomicU64 = AtomicU64::new(0);
-    let spent = SPENT.each_ref().map(|s| s.each_ref().map(|n| n.swap(0, Relaxed)));
-    let stages = STAGE_SPENT.each_ref().map(|s| s.each_ref().map(|n| n.swap(0, Relaxed)));
+    let spent = SPENT
+        .each_ref()
+        .map(|s| s.each_ref().map(|n| n.swap(0, Relaxed)));
+    let stages = STAGE_SPENT
+        .each_ref()
+        .map(|s| s.each_ref().map(|n| n.swap(0, Relaxed)));
     let usual = USUAL.load(Relaxed);
     USUAL.store(follow(usual, us), Relaxed);
     if !long(us, usual) || SAID.fetch_add(1, Relaxed) >= MOST {
@@ -154,7 +162,13 @@ fn line(us: u64, usual: u64, idle: u64, spent: &[[u64; 3]; KINDS]) -> String {
     for (n, &i) in kinds.iter().enumerate() {
         let [times, all, longest] = spent[i];
         let comma = if n == 0 { "" } else { "," };
-        let _ = write!(text, "{comma} {} {:.0} ms ({times} times, longest {:.0})", NAMES[i], ms(all), ms(longest));
+        let _ = write!(
+            text,
+            "{comma} {} {:.0} ms ({times} times, longest {:.0})",
+            NAMES[i],
+            ms(all),
+            ms(longest)
+        );
     }
     text
 }
@@ -196,7 +210,11 @@ mod tests {
         stages[0] = [900, 900];
         let text = stage_text(&stages);
         assert!(text.starts_with("; of the submissions: the lists' steps (copies, refreshes, fills) 50 ms (longest 48), asking"));
-        assert!(text.contains("execute and signal 2 ms") && !text.contains("snapshots") && !text.contains("lock"));
+        assert!(
+            text.contains("execute and signal 2 ms")
+                && !text.contains("snapshots")
+                && !text.contains("lock")
+        );
     }
 
     #[test]
@@ -223,12 +241,17 @@ mod tests {
     fn the_line_names_the_largest_first() {
         let mut spent = [[0; 3]; KINDS];
         let none = line(100_000, 30_000, 80_000, &spent);
-        assert!(none.contains("long frame: 100 ms (usual 30)") && none.contains("the game's own work"));
+        assert!(
+            none.contains("long frame: 100 ms (usual 30)") && none.contains("the game's own work")
+        );
         spent[What::Pipeline as usize] = [2, 40_000, 30_000];
         spent[What::Texture as usize] = [5, 70_000, 20_000];
         spent[What::Present as usize] = [1, 300, 300];
         let text = line(100_000, 30_000, 80_000, &spent);
-        assert!(text.find("making textures 70 ms (5 times, longest 20)") < text.find("waiting for pipelines 40 ms"));
+        assert!(
+            text.find("making textures 70 ms (5 times, longest 20)")
+                < text.find("waiting for pipelines 40 ms")
+        );
         assert!(!text.contains("in Present"));
     }
 }

@@ -180,7 +180,10 @@ pub fn run(
     shader_replace::open().map_err(anyhow::Error::msg)?;
     // `LARP_HOST_MAX_WAVE=32`: translate as for a host whose waves have
     // at most 32 lanes (as the runtime does on such a card).
-    if let Some(n) = std::env::var("LARP_HOST_MAX_WAVE").ok().and_then(|v| v.parse().ok()) {
+    if let Some(n) = std::env::var("LARP_HOST_MAX_WAVE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
         larp_shader::emit::set_host_max_wave(n);
     }
     let nvidia = std::env::var("LARP_HOST_NVIDIA").ok().is_some_and(|v| {
@@ -191,10 +194,16 @@ pub fn run(
     // `LARP_VIEW_HEAP_LIMIT` and `LARP_VIEW_TITLE_LIMIT`: translate with the view heap's null slots a run
     // named (`larp run` sets them from the host's heap: 999999 and 606783 on a heap of 1 000 000 views), so
     // that the code written here is the code that run made.
-    if let Some(n) = std::env::var("LARP_VIEW_HEAP_LIMIT").ok().and_then(|v| v.parse().ok()) {
+    if let Some(n) = std::env::var("LARP_VIEW_HEAP_LIMIT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
         larp_shader::emit::set_view_heap_limit(n);
     }
-    if let Some(n) = std::env::var("LARP_VIEW_TITLE_LIMIT").ok().and_then(|v| v.parse().ok()) {
+    if let Some(n) = std::env::var("LARP_VIEW_TITLE_LIMIT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
         larp_shader::emit::set_view_title_limit(n);
     }
     let dll = validate.then(Validator::default_path).flatten();
@@ -379,23 +388,36 @@ fn translate_programs(
         // A pixel program whose killed lanes go on with their quad and does not translate so:
         // once more with them leaving at the kill, as `emit::translate` does
         // (`structure::without_live_quads`).
-        let mut first = Tally { list: t.list, ..Tally::default() };
+        let mut first = Tally {
+            list: t.list,
+            ..Tally::default()
+        };
         let emitted = translate_program(container, hash, &p, example, &mut first, checks);
         let quads = || {
-            larp_shader::spill::build(&p).is_ok_and(|q| !structure::live_quad_sources(&q).is_empty())
+            larp_shader::spill::build(&p)
+                .is_ok_and(|q| !structure::live_quad_sources(&q).is_empty())
         };
         if emitted || !quads() {
             t.merge(first);
             continue;
         }
-        let mut again = Tally { list: t.list, ..Tally::default() };
-        if structure::without_live_quads(|| translate_program(container, hash, &p, example, &mut again, checks)) {
+        let mut again = Tally {
+            list: t.list,
+            ..Tally::default()
+        };
+        if structure::without_live_quads(|| {
+            translate_program(container, hash, &p, example, &mut again, checks)
+        }) {
             again.live_quads_before += 1;
             if again.list {
                 // (the reason, and where: the example's offset)
-                let why = first.failed.iter().next().map_or(String::new(), |(why, (_, e))| {
-                    format!("{why}{}", e.rfind(" at 0x").map_or("", |at| &e[at..]))
-                });
+                let why = first
+                    .failed
+                    .iter()
+                    .next()
+                    .map_or(String::new(), |(why, (_, e))| {
+                        format!("{why}{}", e.rfind(" at 0x").map_or("", |at| &e[at..]))
+                    });
                 again.lines.push(format!(
                     "{} {:?}  killed lanes leave at the kill, as before (going on with their quad: {why})",
                     example(),
@@ -505,7 +527,10 @@ fn translate_program(
                             t.lds_meetings[0] += made as usize;
                             t.lds_meetings[1] += left as usize;
                             if t.list {
-                                t.lines.push(format!("{}  LDS meetings: {made} made, {left} left out", label()));
+                                t.lines.push(format!(
+                                    "{}  LDS meetings: {made} made, {left} left out",
+                                    label()
+                                ));
                             }
                         }
                         // As the layer does, our own code in place of
@@ -515,7 +540,11 @@ fn translate_program(
                         if let Some(file) = replaced {
                             t.replaced += 1;
                             if t.list {
-                                t.lines.push(format!("{}  replaced by {}", label(), file.display()));
+                                t.lines.push(format!(
+                                    "{}  replaced by {}",
+                                    label(),
+                                    file.display()
+                                ));
                             }
                         }
                         check(shader, t, checks, label);
@@ -538,15 +567,20 @@ fn translate_program(
     }
     if !emitted && let Some(stage) = shader_replace::stage_name(p.stage) {
         // As the layer does: a replacement with an interface of its own made from the layout.
-        let replaced = shader_replace::without_translation(hash, stage, p).and_then(|mut shader| {
-            shader_replace::apply(hash, stage, &mut shader).map(|file| (shader, file))
-        });
+        let replaced =
+            shader_replace::without_translation(hash, stage, p).and_then(|mut shader| {
+                shader_replace::apply(hash, stage, &mut shader).map(|file| (shader, file))
+            });
         match replaced {
             Some((shader, file)) => {
                 t.replaced += 1;
                 let label = || format!("{} {:?}", example(), p.stage);
                 if t.list {
-                    t.lines.push(format!("{}  replaced without a translation by {}", label(), file.display()));
+                    t.lines.push(format!(
+                        "{}  replaced without a translation by {}",
+                        label(),
+                        file.display()
+                    ));
                 }
                 check(shader, t, checks, label);
             }
@@ -579,7 +613,8 @@ fn check(
         ));
     }
     if t.list && shader.root_srvs.contains(&emit::SLOT_SHIFTS) {
-        t.lines.push(format!("{}  adds raw view shifts (t253)", label()));
+        t.lines
+            .push(format!("{}  adds raw view shifts (t253)", label()));
     }
     // `LARP_EMIT_DUMP` with `--list`: every emitted shader as a file.
     if t.list
@@ -879,7 +914,11 @@ struct Batcher {
 
 impl Batcher {
     fn new(max_bytes: usize) -> Batcher {
-        Batcher { max_bytes, bytes: 0, items: Vec::new() }
+        Batcher {
+            max_bytes,
+            bytes: 0,
+            items: Vec::new(),
+        }
     }
 
     /// Adds `item`: the batch, if it is full now.
@@ -899,7 +938,7 @@ impl Batcher {
 /// The bytes of shader containers [`prepare_shaders`] holds at once, about.
 const PREPARE_BATCH: usize = 256 << 20;
 
-/// The files [`each_container`] reads under `paths`, by their length.
+/// The files [`scan_containers`] reads under `paths`, by their length.
 fn each_file(paths: &[PathBuf], mut f: impl FnMut(walkdir::DirEntry, u64)) {
     for root in paths {
         for entry in walkdir::WalkDir::new(root)
@@ -917,23 +956,61 @@ fn each_file(paths: &[PathBuf], mut f: impl FnMut(walkdir::DirEntry, u64)) {
     }
 }
 
-/// Every shader container in the files under `paths`, by its bytes; `read`
-/// hears each file's length once the file is through.
-fn each_container(
-    paths: &[PathBuf],
-    mut read: impl FnMut(u64),
-    mut f: impl FnMut(std::borrow::Cow<'_, [u8]>),
-) {
+/// Remember every source of a container, including duplicate fallback copies.
+fn scan_containers(paths: &[PathBuf]) -> (HashSet<blake3::Hash>, Vec<PathBuf>) {
+    let mut seen = HashSet::new();
+    let mut files = Vec::new();
+    let mut all = 0u64;
+    each_file(paths, |_, len| all += len);
+    let mut through = 0;
+    let mut last = 0;
     each_file(paths, |entry, len| {
         if let Ok(data) = std::fs::read(entry.path()) {
+            let mut found = false;
             for src in sources(&data) {
                 if let Some(bytes) = src.bytes() {
-                    f(bytes);
+                    found = true;
+                    seen.insert(blake3::hash(&bytes));
                 }
             }
+            if found {
+                files.push(entry.into_path());
+            }
         }
-        read(len);
+        through += len;
+        let percent = reading_percent(through, all);
+        if percent != last {
+            last = percent;
+            println!("READING {percent}/100");
+            let _ = std::io::Write::flush(&mut std::io::stdout());
+        }
     });
+    (seen, files)
+}
+
+fn remaining_containers(
+    files: Vec<PathBuf>,
+    seen: &mut HashSet<blake3::Hash>,
+    mut prepare: impl FnMut(Vec<u8>),
+) {
+    for file in files {
+        if seen.is_empty() {
+            break;
+        }
+        if !std::fs::metadata(&file).is_ok_and(|m| m.is_file() && m.len() <= MAX_FILE) {
+            continue;
+        }
+        let Ok(data) = std::fs::read(file) else {
+            continue;
+        };
+        for src in sources(&data) {
+            if let Some(bytes) = src.bytes()
+                && seen.remove(&blake3::hash(&bytes))
+            {
+                prepare(bytes.into_owned());
+            }
+        }
+    }
 }
 
 /// How much of `all` bytes `through` is, in percent: 100 where there is
@@ -950,11 +1027,7 @@ fn reading_percent(through: u64, all: u64) -> u64 {
 /// `larp run`, emitting `PROGRESS <done>/<total>` lines for the launcher, and
 /// before them, while the title's files are read for the count, `READING
 /// <percent>/100` lines.
-pub fn prepare_shaders(
-    paths: Vec<PathBuf>,
-    pipelines: bool,
-    jobs: Option<usize>,
-) -> Result<()> {
+pub fn prepare_shaders(paths: Vec<PathBuf>, pipelines: bool, jobs: Option<usize>) -> Result<()> {
     use std::io::Write as _;
 
     let paths = crate::default_paths(paths)?;
@@ -977,30 +1050,9 @@ pub fn prepare_shaders(
     // First pass: count the unique shader containers across all input paths
     // so we report accurate PROGRESS done/total counts, keeping only their
     // hashes.
-    let mut seen: HashSet<blake3::Hash> = HashSet::new();
-    // The count takes a minute or more: how much of the files is read says
-    // how far it is.
-    let mut all = 0u64;
-    each_file(&paths, |_, len| all += len);
-    let (mut through, mut said) = (0u64, None);
     println!("READING 0/100");
     let _ = std::io::stdout().flush();
-    each_container(
-        &paths,
-        |len| {
-            through += len;
-            let percent = reading_percent(through, all);
-            if said != Some(percent) {
-                said = Some(percent);
-                println!("READING {percent}/100");
-                let _ = std::io::stdout().flush();
-            }
-        },
-        |bytes| {
-            seen.insert(blake3::hash(&bytes));
-        },
-    );
-
+    let (mut seen, files) = scan_containers(&paths);
     let total = seen.len();
     println!("PROGRESS 0/{total}");
     let _ = std::io::stdout().flush();
@@ -1053,17 +1105,11 @@ pub fn prepare_shaders(
 
     // Second pass: the containers counted, each once, a batch at a time.
     let mut batcher = Batcher::new(PREPARE_BATCH);
-    each_container(
-        &paths,
-        |_| {},
-        |bytes| {
-            if seen.remove(&blake3::hash(&bytes))
-                && let Some(batch) = batcher.push(bytes.into_owned())
-            {
-                prepare(&batch);
-            }
-        },
-    );
+    remaining_containers(files, &mut seen, |bytes| {
+        if let Some(batch) = batcher.push(bytes) {
+            prepare(&batch);
+        }
+    });
     prepare(&batcher.rest());
     // A file that changed or went between the passes leaves fewer done.
     let d = done.load(Ordering::Relaxed);
@@ -1114,15 +1160,29 @@ mod tests {
                 lock(&seen).push(h.map(|d| (std::ptr::from_ref(d) as usize, d.0)));
             });
         }
-        assert_eq!(made.load(Ordering::Relaxed), 1, "one device for the whole run");
+        assert_eq!(
+            made.load(Ordering::Relaxed),
+            1,
+            "one device for the whole run"
+        );
         let seen = seen.into_inner().unwrap();
         assert_eq!(seen.len(), 16);
         let first = seen[0].expect("workers are given the host");
-        assert!(seen.iter().all(|s| *s == Some(first)), "every worker shares the one host");
+        assert!(
+            seen.iter().all(|s| *s == Some(first)),
+            "every worker shares the one host"
+        );
 
-        let none = open_host(false, || -> Result<Device, String> { panic!("no device without --pipelines") });
+        let none = open_host(false, || -> Result<Device, String> {
+            panic!("no device without --pipelines")
+        });
         assert!(none.unwrap().is_none());
-        assert!(open_host(true, || -> Result<Device, String> { Err("no device".into()) }).is_err());
+        assert!(
+            open_host(true, || -> Result<Device, String> {
+                Err("no device".into())
+            })
+            .is_err()
+        );
     }
 
     #[test]
@@ -1151,7 +1211,8 @@ mod tests {
     }
 
     #[test]
-    fn scan_revisits_only_shader_files_and_keeps_duplicate_sources_as_fallbacks() -> std::io::Result<()> {
+    fn scan_revisits_only_shader_files_and_keeps_duplicate_sources_as_fallbacks()
+    -> std::io::Result<()> {
         let nonce = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("vodka-scan-{}-{nonce}", std::process::id()));
         std::fs::create_dir(&root)?;
@@ -1175,7 +1236,7 @@ mod tests {
         changed[4] = 1;
         std::fs::write(&copy, [changed, shader, shader].concat())?;
         let mut prepared = Vec::new();
-        remaining_containers(&paths, files, &mut seen, |bytes| prepared.push(bytes));
+        remaining_containers(files, &mut seen, |bytes| prepared.push(bytes));
         assert_eq!(prepared, [shader]);
         assert!(seen.is_empty());
         std::fs::remove_file(other)?;
@@ -1186,7 +1247,8 @@ mod tests {
     #[test]
     fn scan_finds_packed_shaders_in_nested_files() -> std::io::Result<()> {
         let nonce = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
-        let root = std::env::temp_dir().join(format!("vodka-packed-{}-{nonce}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("vodka-packed-{}-{nonce}", std::process::id()));
         let dir = root.join("nested");
         std::fs::create_dir_all(&dir)?;
         let path = dir.join("archive");
@@ -1197,7 +1259,7 @@ mod tests {
         let (mut seen, files) = scan_containers(&paths);
         assert_eq!(seen.len(), 1);
         let mut prepared = Vec::new();
-        remaining_containers(&paths, files, &mut seen, |bytes| prepared.push(bytes));
+        remaining_containers(files, &mut seen, |bytes| prepared.push(bytes));
         assert_eq!(prepared.len(), 1);
         assert_eq!(Container::parse(&prepared[0]).unwrap().size, 32);
         std::fs::remove_file(path)?;

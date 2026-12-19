@@ -224,7 +224,12 @@ const _: () = {
 
 /// The context's creation flags for these inputs and pictures; a context
 /// is made again when they change.
-pub(crate) fn flags(depth_inverted: bool, vectors_jittered: bool, vectors_at_output: bool, picture: DXGI_FORMAT) -> u32 {
+pub(crate) fn flags(
+    depth_inverted: bool,
+    vectors_jittered: bool,
+    vectors_at_output: bool,
+    picture: DXGI_FORMAT,
+) -> u32 {
     let mut flags = 0;
     for (on, flag) in [
         (depth_inverted, DEPTH_INVERTED),
@@ -315,27 +320,39 @@ fn same_line(version: &str, offered: &[&str]) -> Option<usize> {
 pub(crate) fn wrap(
     swap_chain: windows::Win32::Graphics::Dxgi::IDXGISwapChain3,
     queue: &windows::Win32::Graphics::Direct3D12::ID3D12CommandQueue,
-) -> Result<windows::Win32::Graphics::Dxgi::IDXGISwapChain3, Option<windows::Win32::Graphics::Dxgi::IDXGISwapChain3>> {
+) -> Result<
+    windows::Win32::Graphics::Dxgi::IDXGISwapChain3,
+    Option<windows::Win32::Graphics::Dxgi::IDXGISwapChain3>,
+> {
     use windows::Win32::Graphics::Dxgi::{IDXGISwapChain3, IDXGISwapChain4};
     if !proxy_asked() || proxy() {
         return Err(Some(swap_chain));
     }
     let Some(api) = ffx::api() else {
-        tracing::warn!("FSR frame generation: AMD's swap chain was asked for, but there is no FidelityFX runtime");
+        tracing::warn!(
+            "FSR frame generation: AMD's swap chain was asked for, but there is no FidelityFX runtime"
+        );
         return Err(Some(swap_chain));
     };
-    let Ok(four) = swap_chain.cast::<IDXGISwapChain4>() else { return Err(Some(swap_chain)) };
+    let Ok(four) = swap_chain.cast::<IDXGISwapChain4>() else {
+        return Err(Some(swap_chain));
+    };
     drop(swap_chain);
     let offered = ffx::versions(ffx::CREATE_FGSWAPCHAIN_WRAP_DX12);
-    let wanted = std::env::var("LARP_FSR_SWAPCHAIN_VERSION").ok().filter(|v| !v.trim().is_empty());
+    let wanted = std::env::var("LARP_FSR_SWAPCHAIN_VERSION")
+        .ok()
+        .filter(|v| !v.trim().is_empty());
     let pick = match &wanted {
         Some(w) => offered.iter().find(|(_, name)| name.contains(w.trim())),
         // Of the line of the newest frame generation the card offers: the menu changes the version
         // while the swap chain stays, and 4's carries 3.1 too, but 3's not 4.
         None => {
-            let generation = ffx::versions(ffx::CREATE_FRAMEGENERATION).into_iter().next();
+            let generation = ffx::versions(ffx::CREATE_FRAMEGENERATION)
+                .into_iter()
+                .next();
             let names: Vec<&str> = offered.iter().map(|(_, name)| name.as_str()).collect();
-            same_line(generation.as_ref().map_or("3", |(_, name)| name), &names).map(|at| &offered[at])
+            same_line(generation.as_ref().map_or("3", |(_, name)| name), &names)
+                .map(|at| &offered[at])
         }
     };
     tracing::info!(
@@ -351,28 +368,47 @@ pub(crate) fn wrap(
         version: SWAP_CHAIN_VERSION,
     };
     let mut override_version = OverrideVersion {
-        header: Header { kind: ffx::OVERRIDE_VERSION, next: &mut version.header },
+        header: Header {
+            kind: ffx::OVERRIDE_VERSION,
+            next: &mut version.header,
+        },
         id: pick.map_or(0, |(id, _)| *id),
     };
-    let chained: *mut Header = if pick.is_some() { &mut override_version.header } else { &mut version.header };
+    let chained: *mut Header = if pick.is_some() {
+        &mut override_version.header
+    } else {
+        &mut version.header
+    };
     let mut desc = WrapDx12 {
-        header: Header { kind: ffx::CREATE_FGSWAPCHAIN_WRAP_DX12, next: chained },
+        header: Header {
+            kind: ffx::CREATE_FGSWAPCHAIN_WRAP_DX12,
+            next: chained,
+        },
         swap_chain: &mut raw,
         queue: queue.as_raw(),
     };
     let mut handle: ffx::Context = std::ptr::null_mut();
     // SAFETY: descriptions that live until the call returns; a live swap chain and queue.
-    let result = { let _vt = crate::vramtrace::scope(crate::vramtrace::Site::Ffx); unsafe { (api.create)(&mut handle, &mut desc.header, std::ptr::null()) } };
+    let result = {
+        let _vt = crate::vramtrace::scope(crate::vramtrace::Site::Ffx);
+        unsafe { (api.create)(&mut handle, &mut desc.header, std::ptr::null()) }
+    };
     if result != OK || handle.is_null() || raw.is_null() {
         // What `raw` holds now is not ours: the runtime released the layer's swap chain.
-        tracing::warn!(result, "FSR frame generation: AMD's swap chain could not be made; the layer makes its own again");
+        tracing::warn!(
+            result,
+            "FSR frame generation: AMD's swap chain could not be made; the layer makes its own again"
+        );
         return Err(None);
     }
     // SAFETY: the one reference of ours, to the swap chain the call left there.
     let back = unsafe { IDXGISwapChain4::from_raw(raw) };
     SWAP_CONTEXT.store(handle as usize, Relaxed);
     let provider = ffx::provider(&mut handle).unwrap_or_else(|| "?".to_owned());
-    tracing::info!(provider, "FSR frame generation: AMD's swap chain presents and paces the frames");
+    tracing::info!(
+        provider,
+        "FSR frame generation: AMD's swap chain presents and paces the frames"
+    );
     back.cast::<IDXGISwapChain3>().map_err(|_| None)
 }
 
@@ -395,7 +431,9 @@ pub(crate) fn fits() -> bool {
 /// generation (`FfxApiFrameGenerationDispatchFunc`): passed on to the
 /// context, whose handle is the user context.
 unsafe extern "C" fn generation_callback(params: *mut Header, context: *mut c_void) -> u32 {
-    let Some(api) = ffx::api() else { return ffx::ERROR };
+    let Some(api) = ffx::api() else {
+        return ffx::ERROR;
+    };
     let mut handle: ffx::Context = context;
     // SAFETY: the runtime's description and a live context of ours (the
     // swap chain is told to stop calling before it is destroyed).
@@ -435,7 +473,10 @@ fn forget_interfaces() {
 
 /// The interface of `frame`; of the newest frame if its own is not there.
 fn interface_of(interfaces: &[UiPlanes], frame: u64) -> Option<&UiPlanes> {
-    interfaces.iter().find(|i| i.frame == frame).or(interfaces.last())
+    interfaces
+        .iter()
+        .find(|i| i.frame == frame)
+        .or(interfaces.last())
 }
 
 /// `ffxCallbackDescFrameGenerationPresent`.
@@ -496,11 +537,20 @@ fn views(host: &crate::host::Host) -> Option<&'static Views> {
                 NodeMask: 0,
             };
             // SAFETY: plain object creation on the host device.
-            let heap: ID3D12DescriptorHeap = unsafe { host.device.CreateDescriptorHeap(&desc) }.ok()?;
+            let heap: ID3D12DescriptorHeap =
+                unsafe { host.device.CreateDescriptorHeap(&desc) }.ok()?;
             // SAFETY: as above.
             let start = unsafe { heap.GetCPUDescriptorHandleForHeapStart() }.ptr;
-            let step = unsafe { host.device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV) } as usize;
-            Some(Views { heap, start, step, next: AtomicUsize::new(0) })
+            let step = unsafe {
+                host.device
+                    .GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV)
+            } as usize;
+            Some(Views {
+                heap,
+                start,
+                step,
+                next: AtomicUsize::new(0),
+            })
         })
         .as_ref()
 }
@@ -544,7 +594,9 @@ fn keep_panels(buffers: Vec<ID3D12Resource>) {
 unsafe extern "C" fn present_callback(params: *mut PresentParams, _context: *mut c_void) -> u32 {
     use windows::Win32::Graphics::Direct3D12::*;
     count_shown();
-    let Some(host) = crate::host::host() else { return ffx::ERROR };
+    let Some(host) = crate::host::host() else {
+        return ffx::ERROR;
+    };
     // SAFETY: the runtime's description, live through the call.
     let p = unsafe { &*params };
     // SAFETY: borrowed pointers the runtime gives for the call.
@@ -565,7 +617,11 @@ unsafe extern "C" fn present_callback(params: *mut PresentParams, _context: *mut
         if let Some(found) = &found
             && !SAID.swap(true, Relaxed)
         {
-            tracing::info!(shown = p.frame, interface = found.frame, "FSR frame generation: the first picture with the interface over it");
+            tracing::info!(
+                shown = p.frame,
+                interface = found.frame,
+                "FSR frame generation: the first picture with the interface over it"
+            );
         }
         found
     };
@@ -573,7 +629,9 @@ unsafe extern "C" fn present_callback(params: *mut PresentParams, _context: *mut
     let interface = interface.filter(|i| i.size == out_size);
     let format = interface.as_ref().map(|i| i.format);
     let interface = interface.filter(|i| !i.planes.is_empty());
-    let step = |resource: &ID3D12Resource, state: &mut D3D12_RESOURCE_STATES, next: D3D12_RESOURCE_STATES| {
+    let step = |resource: &ID3D12Resource,
+                state: &mut D3D12_RESOURCE_STATES,
+                next: D3D12_RESOURCE_STATES| {
         if *state != next {
             // SAFETY: an open list the runtime gave and its resources.
             unsafe { list.ResourceBarrier(&[crate::host::transition(resource, *state, next)]) };
@@ -584,19 +642,36 @@ unsafe extern "C" fn present_callback(params: *mut PresentParams, _context: *mut
     // The picture is whole in `current` ([`fits`]): here, after AMD's generation has read it,
     // it is fitted to the window's shape and given the exposure; copied where neither is asked
     // (or the runtime's texture cannot be read by a pixel shader).
-    let fit = crate::planes::aspect_viewport(out_size).is_some() || crate::planes::exposure_active();
+    let fit =
+        crate::planes::aspect_viewport(out_size).is_some() || crate::planes::exposure_active();
     let mut drawn = false;
     if fit && let Some(views) = views(host) {
         // SAFETY: live textures of the runtime's.
         let (from, into) = unsafe { (current.GetDesc(), output.GetDesc()) };
         if (from.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE).0 == 0 {
-            step(current, &mut read, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            step(
+                current,
+                &mut read,
+                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+            );
             step(output, &mut last, D3D12_RESOURCE_STATE_RENDER_TARGET);
             let slot = views.next.fetch_add(1, Relaxed) % VIEW_RING;
-            let target = D3D12_CPU_DESCRIPTOR_HANDLE { ptr: views.start + slot * views.step };
+            let target = D3D12_CPU_DESCRIPTOR_HANDLE {
+                ptr: views.start + slot * views.step,
+            };
             // SAFETY: a slot of our own heap and the runtime's live buffer.
             unsafe { host.device.CreateRenderTargetView(output, None, target) };
-            drawn = crate::planes::record_to(host, list, target, out_size, into.Format, current, from.Format, false, true);
+            drawn = crate::planes::record_to(
+                host,
+                list,
+                target,
+                out_size,
+                into.Format,
+                current,
+                from.Format,
+                false,
+                true,
+            );
         } else {
             static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
             if !SAID.swap(true, Relaxed) {
@@ -618,19 +693,33 @@ unsafe extern "C" fn present_callback(params: *mut PresentParams, _context: *mut
     if let (Some(interface), Some(views)) = (interface, views(host)) {
         step(output, &mut last, D3D12_RESOURCE_STATE_RENDER_TARGET);
         let slot = views.next.fetch_add(1, Relaxed) % VIEW_RING;
-        let target = D3D12_CPU_DESCRIPTOR_HANDLE { ptr: views.start + slot * views.step };
+        let target = D3D12_CPU_DESCRIPTOR_HANDLE {
+            ptr: views.start + slot * views.step,
+        };
         // SAFETY: a slot of our own heap and the runtime's live buffer.
         unsafe { host.device.CreateRenderTargetView(output, None, target) };
         let _ = &views.heap;
         for (plane, viewed) in &interface.planes {
-            crate::planes::record_to(host, list, target, interface.size, interface.format, plane, *viewed, true, true);
+            crate::planes::record_to(
+                host,
+                list,
+                target,
+                interface.size,
+                interface.format,
+                plane,
+                *viewed,
+                true,
+                true,
+            );
         }
     }
     // The layer's panels (F9, F10) over it, as they are: in the title's picture they would be
     // moved with the scene behind them.
     if let Some(format) = format.filter(|_| crate::overlay::shown()) {
         step(output, &mut last, D3D12_RESOURCE_STATE_COPY_DEST);
-        if let Some(buffers) = crate::overlay::record(host, list, output, format, out_size[0], out_size[1]) {
+        if let Some(buffers) =
+            crate::overlay::record(host, list, output, format, out_size[0], out_size[1])
+        {
             keep_panels(buffers);
         }
     }
@@ -672,7 +761,9 @@ impl Drop for Context {
         if onto != 0 {
             let mut swap: ffx::Context = SWAP_CONTEXT.load(Relaxed) as ffx::Context;
             if !swap.is_null() {
-                let wait = WaitForPresents { header: Header::new(ffx::DISPATCH_FGSWAPCHAIN_WAIT_FOR_PRESENTS_DX12) };
+                let wait = WaitForPresents {
+                    header: Header::new(ffx::DISPATCH_FGSWAPCHAIN_WAIT_FOR_PRESENTS_DX12),
+                };
                 // SAFETY: the swap chain's context, kept for the run.
                 unsafe { (api.dispatch)(&mut swap, &wait.header) };
             }
@@ -682,9 +773,15 @@ impl Drop for Context {
         // context off first to flush its replacement swap chain's work,
         // which there is none of here.
         // SAFETY: a context the runtime made.
-        let result = { let _vt = crate::vramtrace::scope(crate::vramtrace::Site::Ffx); unsafe { (api.destroy)(&mut self.handle, std::ptr::null()) } };
+        let result = {
+            let _vt = crate::vramtrace::scope(crate::vramtrace::Site::Ffx);
+            unsafe { (api.destroy)(&mut self.handle, std::ptr::null()) }
+        };
         if result != OK {
-            tracing::warn!(result, "FSR frame generation: the context could not be destroyed");
+            tracing::warn!(
+                result,
+                "FSR frame generation: the context could not be destroyed"
+            );
         }
     }
 }
@@ -761,7 +858,10 @@ impl Context {
         // SAFETY: a context the runtime made; the description lives until the call returns.
         let result = unsafe { (api.configure)(&mut handle, &off.header) };
         if result != OK {
-            tracing::warn!(result, "FSR frame generation: AMD's swap chain could not be told to pause");
+            tracing::warn!(
+                result,
+                "FSR frame generation: AMD's swap chain could not be told to pause"
+            );
         }
     }
 
@@ -779,11 +879,30 @@ impl Context {
         // pinned version if any, the backend.
         let create = |pin: Option<u64>| -> Result<(u32, ffx::Context), String> {
             let mut backend = ffx::backend().ok_or("no host device")?;
-            let mut over = OverrideVersion { header: Header { kind: ffx::OVERRIDE_VERSION, next: &mut backend.header }, id: pin.unwrap_or(0) };
-            let after: *mut Header = if pin.is_some() { &mut over.header } else { &mut backend.header };
-            let mut version = CreateVersion { header: Header { kind: ffx::CREATE_FRAMEGENERATION_VERSION, next: after }, version: HEADERS_VERSION };
+            let mut over = OverrideVersion {
+                header: Header {
+                    kind: ffx::OVERRIDE_VERSION,
+                    next: &mut backend.header,
+                },
+                id: pin.unwrap_or(0),
+            };
+            let after: *mut Header = if pin.is_some() {
+                &mut over.header
+            } else {
+                &mut backend.header
+            };
+            let mut version = CreateVersion {
+                header: Header {
+                    kind: ffx::CREATE_FRAMEGENERATION_VERSION,
+                    next: after,
+                },
+                version: HEADERS_VERSION,
+            };
             let mut desc = CreateDesc {
-                header: Header { kind: ffx::CREATE_FRAMEGENERATION, next: &mut version.header },
+                header: Header {
+                    kind: ffx::CREATE_FRAMEGENERATION,
+                    next: &mut version.header,
+                },
                 flags,
                 display: size,
                 max_render: render,
@@ -792,7 +911,10 @@ impl Context {
             let mut handle: ffx::Context = std::ptr::null_mut();
             // SAFETY: a chain of descriptions that live until the call returns;
             // no allocation callbacks.
-            let result = { let _vt = crate::vramtrace::scope(crate::vramtrace::Site::Ffx); unsafe { (api.create)(&mut handle, &mut desc.header, std::ptr::null()) } };
+            let result = {
+                let _vt = crate::vramtrace::scope(crate::vramtrace::Site::Ffx);
+                unsafe { (api.create)(&mut handle, &mut desc.header, std::ptr::null()) }
+            };
             Ok((result, handle))
         };
         // The runtime makes its pipelines in these calls: those of AMD's passes that `crate::fgcar`
@@ -802,7 +924,12 @@ impl Context {
         let mut swapped = crate::fgcar::swap::Passes::default();
         let mut create = |pin: Option<u64>| match &host {
             Some(host) => {
-                let (made, passes) = crate::fgcar::swap::creating(&host.device, flags & DEPTH_INVERTED != 0, wanted, || create(pin));
+                let (made, passes) = crate::fgcar::swap::creating(
+                    &host.device,
+                    flags & DEPTH_INVERTED != 0,
+                    wanted,
+                    || create(pin),
+                );
                 swapped = passes;
                 made
             }
@@ -811,31 +938,65 @@ impl Context {
         let (mut result, mut handle) = create(pinned)?;
         if pinned.is_some() && (result != OK || handle.is_null()) {
             // The pin refused: the runtime's own pick, as without the switch.
-            tracing::warn!(result, "FSR frame generation: the pinned version was refused; made with the newest instead");
+            tracing::warn!(
+                result,
+                "FSR frame generation: the pinned version was refused; made with the newest instead"
+            );
             (result, handle) = create(None)?;
         }
         if result != OK || handle.is_null() {
-            return Err(format!("the context could not be made (FidelityFX {result})"));
+            return Err(format!(
+                "the context could not be made (FidelityFX {result})"
+            ));
         }
         let provider = ffx::provider(&mut handle).unwrap_or_else(|| "?".to_owned());
         let mut usage = MemoryUsage::default();
-        let mut query = MemoryQuery { header: Header::new(ffx::QUERY_FRAMEGENERATION_GPU_MEMORY_USAGE), usage: &mut usage };
+        let mut query = MemoryQuery {
+            header: Header::new(ffx::QUERY_FRAMEGENERATION_GPU_MEMORY_USAGE),
+            usage: &mut usage,
+        };
         // SAFETY: a context the runtime made; it writes the usage.
-        let memory = if unsafe { (api.query)(&mut handle, &mut query.header) } == OK { usage.total } else { 0 };
+        let memory = if unsafe { (api.query)(&mut handle, &mut query.header) } == OK {
+            usage.total
+        } else {
+            0
+        };
         if host.is_some() {
             let shadow = crate::fgcar::shadow_on();
             if swapped.interpolation && (swapped.disocclusion || !wanted.car) {
-                tracing::info!(provider, ?wanted, shadow, "FSR frame generation fixes: AMD's passes swapped for ours");
+                tracing::info!(
+                    provider,
+                    ?wanted,
+                    shadow,
+                    "FSR frame generation fixes: AMD's passes swapped for ours"
+                );
             } else {
-                tracing::warn!(provider, ?wanted, ?swapped, "FSR frame generation fixes: AMD's passes not found; off");
+                tracing::warn!(
+                    provider,
+                    ?wanted,
+                    ?swapped,
+                    "FSR frame generation fixes: AMD's passes not found; off"
+                );
             }
         }
-        Ok(Context { handle, configured_onto: AtomicUsize::new(0), next: AtomicU64::new(0), paused: Default::default(), provider, memory, patched: swapped })
+        Ok(Context {
+            handle,
+            configured_onto: AtomicUsize::new(0),
+            next: AtomicU64::new(0),
+            paused: Default::default(),
+            provider,
+            memory,
+            patched: swapped,
+        })
     }
 
     /// Records the generation of the frame before `f`'s picture on `list`;
     /// Err: the call that failed and its code.
-    pub(crate) fn generate(&self, list: &ID3D12GraphicsCommandList, f: &Frame) -> Result<(), String> {
+    pub(crate) fn generate(
+        &self,
+        list: &ID3D12GraphicsCommandList,
+        f: &Frame,
+    ) -> Result<(), String> {
         let api = ffx::api().ok_or("no FidelityFX runtime")?;
         let frame = self.next.fetch_add(1, Relaxed);
         let rect = [0, 0, f.size[0] as i32, f.size[1] as i32];
@@ -854,16 +1015,35 @@ impl Context {
             swap_chain: f.swap_chain,
             // Under AMD's swap chain: the interface drawn over every
             // picture it shows, real or generated.
-            present_callback: if onto { present_callback as *const c_void } else { std::ptr::null() },
+            present_callback: if onto {
+                present_callback as *const c_void
+            } else {
+                std::ptr::null()
+            },
             present_callback_context: std::ptr::null_mut(),
-            generation_callback: if onto { generation_callback as *const c_void } else { std::ptr::null() },
-            generation_callback_context: if onto { self.handle } else { std::ptr::null_mut() },
+            generation_callback: if onto {
+                generation_callback as *const c_void
+            } else {
+                std::ptr::null()
+            },
+            generation_callback_context: if onto {
+                self.handle
+            } else {
+                std::ptr::null_mut()
+            },
             enabled: true,
             allow_async: false,
             // AMD's swap chain reads it after the caller's list, which leaves it a copy's
             // destination.
             hudless: f.hudless.map_or(Resource::NONE, |t| {
-                ffx::resource(t, if onto { ffx::STATE_COPY_DEST } else { ffx::STATE_COMPUTE_READ })
+                ffx::resource(
+                    t,
+                    if onto {
+                        ffx::STATE_COPY_DEST
+                    } else {
+                        ffx::STATE_COMPUTE_READ
+                    },
+                )
             }),
             flags: own_flags,
             only_generated: false,
@@ -948,7 +1128,12 @@ mod tests {
 
     #[test]
     fn a_picture_gets_its_own_frames_interface() {
-        let of = |frame| UiPlanes { frame, planes: Vec::new(), size: [0; 2], format: DXGI_FORMAT(28) };
+        let of = |frame| UiPlanes {
+            frame,
+            planes: Vec::new(),
+            size: [0; 2],
+            format: DXGI_FORMAT(28),
+        };
         forget_interfaces();
         for frame in 4..=8 {
             add_interface(of(frame));
@@ -972,14 +1157,23 @@ mod tests {
     /// The middle pixel of every picture AMD's swap chain shows, read back
     /// for [`frames_are_generated_on_the_card`]: the buffer, and for each
     /// picture whether it was generated.
-    static PIXELS: std::sync::Mutex<Option<(ID3D12Resource, Vec<bool>)>> = std::sync::Mutex::new(None);
+    static PIXELS: std::sync::Mutex<Option<(ID3D12Resource, Vec<bool>)>> =
+        std::sync::Mutex::new(None);
     const PIXELS_MOST: usize = 1024;
 
     /// `output`, a copy's destination, is the picture about to be shown.
-    pub(super) fn note_picture(list: &ID3D12GraphicsCommandList, output: &ID3D12Resource, size: [u32; 2], generated: bool) {
+    pub(super) fn note_picture(
+        list: &ID3D12GraphicsCommandList,
+        output: &ID3D12Resource,
+        size: [u32; 2],
+        generated: bool,
+    ) {
         use windows::Win32::Graphics::Direct3D12::*;
         let mut held = PIXELS.lock().unwrap();
-        let Some((buffer, kinds)) = held.as_mut().filter(|(_, kinds)| kinds.len() < PIXELS_MOST) else { return };
+        let Some((buffer, kinds)) = held.as_mut().filter(|(_, kinds)| kinds.len() < PIXELS_MOST)
+        else {
+            return;
+        };
         let at = kinds.len() as u64 * 256;
         kinds.push(generated);
         // SAFETY: an open list of the runtime's, its buffer and ours, with room at `at`.
@@ -987,20 +1181,46 @@ mod tests {
             let from = D3D12_TEXTURE_COPY_LOCATION {
                 pResource: std::mem::transmute_copy(output),
                 Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                    SubresourceIndex: 0,
+                },
             };
-            let footprint = D3D12_SUBRESOURCE_FOOTPRINT { Format: DXGI_FORMAT(28), Width: 1, Height: 1, Depth: 1, RowPitch: 256 };
+            let footprint = D3D12_SUBRESOURCE_FOOTPRINT {
+                Format: DXGI_FORMAT(28),
+                Width: 1,
+                Height: 1,
+                Depth: 1,
+                RowPitch: 256,
+            };
             let to = D3D12_TEXTURE_COPY_LOCATION {
                 pResource: std::mem::transmute_copy(buffer),
                 Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
                 Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
-                    PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT { Offset: at, Footprint: footprint },
+                    PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+                        Offset: at,
+                        Footprint: footprint,
+                    },
                 },
             };
             let [x, y] = size.map(|n| n / 2);
-            let pixel = D3D12_BOX { left: x, top: y, front: 0, right: x + 1, bottom: y + 1, back: 1 };
-            let there = crate::host::transition(output, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE);
-            let back = crate::host::transition(output, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
+            let pixel = D3D12_BOX {
+                left: x,
+                top: y,
+                front: 0,
+                right: x + 1,
+                bottom: y + 1,
+                back: 1,
+            };
+            let there = crate::host::transition(
+                output,
+                D3D12_RESOURCE_STATE_COPY_DEST,
+                D3D12_RESOURCE_STATE_COPY_SOURCE,
+            );
+            let back = crate::host::transition(
+                output,
+                D3D12_RESOURCE_STATE_COPY_SOURCE,
+                D3D12_RESOURCE_STATE_COPY_DEST,
+            );
             list.ResourceBarrier(&[there]);
             list.CopyTextureRegion(&to, 0, 0, 0, &from, Some(&pixel));
             list.ResourceBarrier(&[back]);
@@ -1024,8 +1244,13 @@ mod tests {
         let host = crate::host::host().unwrap();
         let device = &host.device;
         // SAFETY: plain object creation.
-        let queue: &ID3D12CommandQueue = &unsafe { device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC::default()) }.unwrap();
-        let (size, render, format) = ([2560u32, 1440u32], [1712u32, 960u32], DXGI_FORMAT_R8G8B8A8_UNORM);
+        let queue: &ID3D12CommandQueue =
+            &unsafe { device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC::default()) }.unwrap();
+        let (size, render, format) = (
+            [2560u32, 1440u32],
+            [1712u32, 960u32],
+            DXGI_FORMAT_R8G8B8A8_UNORM,
+        );
         // SAFETY: plain object creation and calls on live objects of this test, each list run to its end.
         unsafe {
             let hwnd = CreateWindowExW(
@@ -1033,8 +1258,14 @@ mod tests {
                 windows::core::w!("STATIC"),
                 windows::core::w!("larp test"),
                 WS_POPUP,
-                0, 0, size[0] as i32, size[1] as i32,
-                None, None, None, None,
+                0,
+                0,
+                size[0] as i32,
+                size[1] as i32,
+                None,
+                None,
+                None,
+                None,
             )
             .unwrap();
             let factory: IDXGIFactory4 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).unwrap();
@@ -1042,14 +1273,23 @@ mod tests {
                 Width: size[0],
                 Height: size[1],
                 Format: format,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
                 BufferCount: 2,
                 SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
                 ..Default::default()
             };
-            let chain = factory.CreateSwapChainForHwnd(queue, hwnd, &desc, None, None).unwrap().cast().unwrap();
-            let Ok(chain) = wrap(chain, queue) else { panic!("AMD's swap chain was not made") };
+            let chain = factory
+                .CreateSwapChainForHwnd(queue, hwnd, &desc, None, None)
+                .unwrap()
+                .cast()
+                .unwrap();
+            let Ok(chain) = wrap(chain, queue) else {
+                panic!("AMD's swap chain was not made")
+            };
             let mut swap: ffx::Context = SWAP_CONTEXT.load(Relaxed) as ffx::Context;
             println!("swap chain {:?}", ffx::provider(&mut swap));
             let texture = |size: [u32; 2], format, flags, state| {
@@ -1060,50 +1300,99 @@ mod tests {
                     DepthOrArraySize: 1,
                     MipLevels: 1,
                     Format: format,
-                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
                     Flags: flags,
                     ..Default::default()
                 };
                 crate::dlssfg::texture(&desc, state).unwrap()
             };
             let read = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-            let depth = texture(render, DXGI_FORMAT_R32_FLOAT, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, read);
-            let vectors = texture(render, DXGI_FORMAT_R16G16_FLOAT, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, read);
-            let picture = texture(size, format, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, read);
-            let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_READBACK, ..Default::default() };
+            let depth = texture(
+                render,
+                DXGI_FORMAT_R32_FLOAT,
+                D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+                read,
+            );
+            let vectors = texture(
+                render,
+                DXGI_FORMAT_R16G16_FLOAT,
+                D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+                read,
+            );
+            let picture = texture(
+                size,
+                format,
+                D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+                read,
+            );
+            let heap = D3D12_HEAP_PROPERTIES {
+                Type: D3D12_HEAP_TYPE_READBACK,
+                ..Default::default()
+            };
             let buffer = D3D12_RESOURCE_DESC {
                 Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
                 Width: 256 * PIXELS_MOST as u64,
                 Height: 1,
                 DepthOrArraySize: 1,
                 MipLevels: 1,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
                 ..Default::default()
             };
             let mut pixels: Option<ID3D12Resource> = None;
             device
-                .CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &buffer, D3D12_RESOURCE_STATE_COPY_DEST, None, &mut pixels)
+                .CreateCommittedResource(
+                    &heap,
+                    D3D12_HEAP_FLAG_NONE,
+                    &buffer,
+                    D3D12_RESOURCE_STATE_COPY_DEST,
+                    None,
+                    &mut pixels,
+                )
                 .unwrap();
             let pixels = pixels.unwrap();
             *PIXELS.lock().unwrap() = Some((pixels.clone(), Vec::new()));
             let make = |line| {
-                let made = Context::make(size, format, render, flags(true, false, false, format), version_of(line)).unwrap();
-                println!("frame generation {} {} MB", made.provider, made.memory >> 20);
+                let made = Context::make(
+                    size,
+                    format,
+                    render,
+                    flags(true, false, false, format),
+                    version_of(line),
+                )
+                .unwrap();
+                println!(
+                    "frame generation {} {} MB",
+                    made.provider,
+                    made.memory >> 20
+                );
                 made
             };
             let mut context = make(0);
             // The one before, until lists that named it have run.
             let mut before = None;
-            let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
-            let list: ID3D12GraphicsCommandList =
-                device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None).unwrap();
+            let allocator: ID3D12CommandAllocator = device
+                .CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)
+                .unwrap();
+            let list: ID3D12GraphicsCommandList = device
+                .CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None)
+                .unwrap();
             list.Close().unwrap();
             let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
             let finish = |value: u64| {
                 let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
                 while fence.GetCompletedValue() < value {
-                    assert!(std::time::Instant::now() < until, "the card does not answer: {:?}", device.GetDeviceRemovedReason());
+                    assert!(
+                        std::time::Instant::now() < until,
+                        "the card does not answer: {:?}",
+                        device.GetDeviceRemovedReason()
+                    );
                     std::thread::sleep(std::time::Duration::from_millis(1));
                 }
             };
@@ -1111,7 +1400,11 @@ mod tests {
                 // A menu in between, and the world again.
                 let menu = (100..120).contains(&n);
                 // The version changed in the menu, as `crate::dlssfg` does it.
-                if let Some(line) = [(60, 3), (150, 4), (200, 3), (250, 4)].iter().find(|(at, _)| *at == n).map(|(_, line)| *line) {
+                if let Some(line) = [(60, 3), (150, 4), (200, 3), (250, 4)]
+                    .iter()
+                    .find(|(at, _)| *at == n)
+                    .map(|(_, line)| *line)
+                {
                     context.pause();
                     before = Some(std::mem::replace(&mut context, make(line)));
                 }
@@ -1146,17 +1439,33 @@ mod tests {
                         distortion: None,
                     };
                     context.generate(&list, &frame).unwrap();
-                    add_interface(UiPlanes { frame: context.last(), planes: Vec::new(), size, format });
+                    add_interface(UiPlanes {
+                        frame: context.last(),
+                        planes: Vec::new(),
+                        size,
+                        format,
+                    });
                 }
-                let back: ID3D12Resource = chain.GetBuffer(chain.GetCurrentBackBufferIndex()).unwrap();
-                let (present, target) = (D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                let back: ID3D12Resource =
+                    chain.GetBuffer(chain.GetCurrentBackBufferIndex()).unwrap();
+                let (present, target) = (
+                    D3D12_RESOURCE_STATE_PRESENT,
+                    D3D12_RESOURCE_STATE_RENDER_TARGET,
+                );
                 list.ResourceBarrier(&[crate::host::transition(&back, present, target)]);
-                list.ClearRenderTargetView(host.rtv(0, Some(&back), None), &[0.5, 0.5, 0.5, 1.0], None);
+                list.ClearRenderTargetView(
+                    host.rtv(0, Some(&back), None),
+                    &[0.5, 0.5, 0.5, 1.0],
+                    None,
+                );
                 list.ResourceBarrier(&[crate::host::transition(&back, target, present)]);
                 list.Close().unwrap();
                 queue.ExecuteCommandLists(&[Some(list.cast().unwrap())]);
                 drop(back);
-                chain.Present(0, DXGI_PRESENT(0)).ok().unwrap_or_else(|e| panic!("{e}: {:?}", device.GetDeviceRemovedReason()));
+                chain
+                    .Present(0, DXGI_PRESENT(0))
+                    .ok()
+                    .unwrap_or_else(|e| panic!("{e}: {:?}", device.GetDeviceRemovedReason()));
                 queue.Signal(&fence, n).unwrap();
                 finish(n);
                 let mut message = MSG::default();
@@ -1171,13 +1480,28 @@ mod tests {
             let (_, kinds) = PIXELS.lock().unwrap().take().unwrap();
             let mut data = std::ptr::null_mut();
             pixels.Map(0, None, Some(&mut data)).unwrap();
-            let shown: Vec<(bool, u8)> =
-                kinds.iter().enumerate().map(|(i, &generated)| (generated, *data.cast::<u8>().add(i * 256))).collect();
+            let shown: Vec<(bool, u8)> = kinds
+                .iter()
+                .enumerate()
+                .map(|(i, &generated)| (generated, *data.cast::<u8>().add(i * 256)))
+                .collect();
             for generated in [false, true] {
-                let of: Vec<u8> = shown.iter().filter(|s| s.0 == generated).map(|s| s.1).collect();
-                println!("generated {generated}: {} pictures, darkest {:?}, brightest {:?}", of.len(), of.iter().min(), of.iter().max());
+                let of: Vec<u8> = shown
+                    .iter()
+                    .filter(|s| s.0 == generated)
+                    .map(|s| s.1)
+                    .collect();
+                println!(
+                    "generated {generated}: {} pictures, darkest {:?}, brightest {:?}",
+                    of.len(),
+                    of.iter().min(),
+                    of.iter().max()
+                );
                 assert!(of.len() > 200);
-                assert!(of.iter().all(|v| (100..=156).contains(v)), "a black or wrong picture: {of:?}");
+                assert!(
+                    of.iter().all(|v| (100..=156).contains(v)),
+                    "a black or wrong picture: {of:?}"
+                );
             }
         }
     }
@@ -1198,9 +1522,16 @@ mod tests {
         let folder = std::path::PathBuf::from(std::env::var("LARP_FG_FILES").unwrap());
         println!("{}", ffx::prepare().unwrap());
         let text = std::fs::read_to_string(folder.join("frames.txt")).unwrap();
-        let mut lines = text.lines().map(|l| l.split_whitespace().map(|v| v.parse::<f32>().unwrap()).collect::<Vec<_>>());
+        let mut lines = text.lines().map(|l| {
+            l.split_whitespace()
+                .map(|v| v.parse::<f32>().unwrap())
+                .collect::<Vec<_>>()
+        });
         let sizes = lines.next().unwrap();
-        let (size, render) = ([sizes[0] as u32, sizes[1] as u32], [sizes[2] as u32, sizes[3] as u32]);
+        let (size, render) = (
+            [sizes[0] as u32, sizes[1] as u32],
+            [sizes[2] as u32, sizes[3] as u32],
+        );
         let format = DXGI_FORMAT_R8G8B8A8_UNORM;
         let host = crate::host::host().unwrap();
         let device = &host.device;
@@ -1214,7 +1545,10 @@ mod tests {
                 DepthOrArraySize: 1,
                 MipLevels: 1,
                 Format: format,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 Flags: D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
                 ..Default::default()
             };
@@ -1235,34 +1569,66 @@ mod tests {
                 DepthOrArraySize: 1,
                 MipLevels: 1,
                 Format: DXGI_FORMAT_R32G8X24_TYPELESS,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 Flags: D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL,
                 ..Default::default()
             };
-            let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
+            let heap = D3D12_HEAP_PROPERTIES {
+                Type: D3D12_HEAP_TYPE_DEFAULT,
+                ..Default::default()
+            };
             let mut made: Option<ID3D12Resource> = None;
             // SAFETY: plain object creation.
-            unsafe { device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, read, None, &mut made).unwrap() };
+            unsafe {
+                device
+                    .CreateCommittedResource(
+                        &heap,
+                        D3D12_HEAP_FLAG_NONE,
+                        &desc,
+                        read,
+                        None,
+                        &mut made,
+                    )
+                    .unwrap()
+            };
             inputs[1] = made.unwrap();
         }
         let output = texture(size, format, written);
         let pitch = |width: u32, bytes: usize| (width as usize * bytes).next_multiple_of(256);
         let buffer = |bytes: usize, heap, state| {
-            let heap = D3D12_HEAP_PROPERTIES { Type: heap, ..Default::default() };
+            let heap = D3D12_HEAP_PROPERTIES {
+                Type: heap,
+                ..Default::default()
+            };
             let desc = D3D12_RESOURCE_DESC {
                 Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
                 Width: bytes as u64,
                 Height: 1,
                 DepthOrArraySize: 1,
                 MipLevels: 1,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
                 ..Default::default()
             };
             let mut made: Option<ID3D12Resource> = None;
             // SAFETY: plain object creation; a buffer of these heaps may stay mapped.
             unsafe {
-                device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, None, &mut made).unwrap();
+                device
+                    .CreateCommittedResource(
+                        &heap,
+                        D3D12_HEAP_FLAG_NONE,
+                        &desc,
+                        state,
+                        None,
+                        &mut made,
+                    )
+                    .unwrap();
                 let made = made.unwrap();
                 let mut at = std::ptr::null_mut();
                 made.Map(0, None, Some(&mut at)).unwrap();
@@ -1270,43 +1636,77 @@ mod tests {
             }
         };
         let ups = kinds.map(|(_, size, _, bytes)| {
-            buffer(pitch(size[0], bytes) * size[1] as usize, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ)
+            buffer(
+                pitch(size[0], bytes) * size[1] as usize,
+                D3D12_HEAP_TYPE_UPLOAD,
+                D3D12_RESOURCE_STATE_GENERIC_READ,
+            )
         });
-        let back = buffer(pitch(size[0], 4) * size[1] as usize, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
-        let stencil_up = buffer(pitch(render[0], 1) * render[1] as usize, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
+        let back = buffer(
+            pitch(size[0], 4) * size[1] as usize,
+            D3D12_HEAP_TYPE_READBACK,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+        );
+        let stencil_up = buffer(
+            pitch(render[0], 1) * render[1] as usize,
+            D3D12_HEAP_TYPE_UPLOAD,
+            D3D12_RESOURCE_STATE_GENERIC_READ,
+        );
         // `LARP_FG_TEST_FLAGS=<bits>`: further creation flags (16: the depth's far plane is infinite), to try them.
-        let more = std::env::var("LARP_FG_TEST_FLAGS").ok().and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(0);
-        let context = Context::make(size, format, render, flags(true, false, false, format) | more, version_of(0)).unwrap();
-        println!("frame generation {} passes of ours: {:?}", context.provider, context.patched);
+        let more = std::env::var("LARP_FG_TEST_FLAGS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .unwrap_or(0);
+        let context = Context::make(
+            size,
+            format,
+            render,
+            flags(true, false, false, format) | more,
+            version_of(0),
+        )
+        .unwrap();
+        println!(
+            "frame generation {} passes of ours: {:?}",
+            context.provider, context.patched
+        );
         // SAFETY: plain object creation and calls on live objects of this test, each list run to its end; the mapped
         // buffers hold the rows copied.
         unsafe {
             let in_plane = |texture: &ID3D12Resource, plane: u32| D3D12_TEXTURE_COPY_LOCATION {
                 pResource: std::mem::transmute_copy(texture),
                 Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: plane },
-            };
-            let in_texture = |texture: &ID3D12Resource| in_plane(texture, 0);
-            let in_buffer = |buffer: &ID3D12Resource, size: [u32; 2], format, bytes| D3D12_TEXTURE_COPY_LOCATION {
-                pResource: std::mem::transmute_copy(buffer),
-                Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
                 Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
-                    PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
-                        Offset: 0,
-                        Footprint: D3D12_SUBRESOURCE_FOOTPRINT {
-                            Format: format,
-                            Width: size[0],
-                            Height: size[1],
-                            Depth: 1,
-                            RowPitch: pitch(size[0], bytes) as u32,
-                        },
-                    },
+                    SubresourceIndex: plane,
                 },
             };
-            let queue: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC::default()).unwrap();
-            let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
-            let list: ID3D12GraphicsCommandList =
-                device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None).unwrap();
+            let in_texture = |texture: &ID3D12Resource| in_plane(texture, 0);
+            let in_buffer = |buffer: &ID3D12Resource, size: [u32; 2], format, bytes| {
+                D3D12_TEXTURE_COPY_LOCATION {
+                    pResource: std::mem::transmute_copy(buffer),
+                    Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+                    Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                        PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+                            Offset: 0,
+                            Footprint: D3D12_SUBRESOURCE_FOOTPRINT {
+                                Format: format,
+                                Width: size[0],
+                                Height: size[1],
+                                Depth: 1,
+                                RowPitch: pitch(size[0], bytes) as u32,
+                            },
+                        },
+                    },
+                }
+            };
+            let queue: ID3D12CommandQueue = device
+                .CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC::default())
+                .unwrap();
+            let allocator: ID3D12CommandAllocator = device
+                .CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)
+                .unwrap();
+            let list: ID3D12GraphicsCommandList = device
+                .CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None)
+                .unwrap();
             list.Close().unwrap();
             let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
             let mut car: Option<crate::fgcar::mask::Mask> = None;
@@ -1319,22 +1719,56 @@ mod tests {
                     let row = size[0] as usize * bytes;
                     assert_eq!(rows.len(), row * size[1] as usize);
                     for (y, line) in rows.chunks(row).enumerate() {
-                        std::ptr::copy_nonoverlapping(line.as_ptr(), up.1.add(y * pitch(size[0], bytes)), row);
+                        std::ptr::copy_nonoverlapping(
+                            line.as_ptr(),
+                            up.1.add(y * pitch(size[0], bytes)),
+                            row,
+                        );
                     }
-                    list.ResourceBarrier(&[crate::host::transition(input, read, D3D12_RESOURCE_STATE_COPY_DEST)]);
+                    list.ResourceBarrier(&[crate::host::transition(
+                        input,
+                        read,
+                        D3D12_RESOURCE_STATE_COPY_DEST,
+                    )]);
                     // (A depth-stencil texture's planes are copied by their typeless formats.)
                     let stenciled = with_stencil && name == "depth";
-                    let format = if stenciled { DXGI_FORMAT_R32_TYPELESS } else { format };
-                    list.CopyTextureRegion(&in_texture(input), 0, 0, 0, &in_buffer(&up.0, size, format, bytes), None);
+                    let format = if stenciled {
+                        DXGI_FORMAT_R32_TYPELESS
+                    } else {
+                        format
+                    };
+                    list.CopyTextureRegion(
+                        &in_texture(input),
+                        0,
+                        0,
+                        0,
+                        &in_buffer(&up.0, size, format, bytes),
+                        None,
+                    );
                     if stenciled {
                         let rows = std::fs::read(folder.join(format!("stencil-{n}.bin"))).unwrap();
                         assert_eq!(rows.len(), (size[0] * size[1]) as usize);
                         for (y, line) in rows.chunks(size[0] as usize).enumerate() {
-                            std::ptr::copy_nonoverlapping(line.as_ptr(), stencil_up.1.add(y * pitch(size[0], 1)), size[0] as usize);
+                            std::ptr::copy_nonoverlapping(
+                                line.as_ptr(),
+                                stencil_up.1.add(y * pitch(size[0], 1)),
+                                size[0] as usize,
+                            );
                         }
-                        list.CopyTextureRegion(&in_plane(input, 1), 0, 0, 0, &in_buffer(&stencil_up.0, size, DXGI_FORMAT_R8_TYPELESS, 1), None);
+                        list.CopyTextureRegion(
+                            &in_plane(input, 1),
+                            0,
+                            0,
+                            0,
+                            &in_buffer(&stencil_up.0, size, DXGI_FORMAT_R8_TYPELESS, 1),
+                            None,
+                        );
                     }
-                    list.ResourceBarrier(&[crate::host::transition(input, D3D12_RESOURCE_STATE_COPY_DEST, read)]);
+                    list.ResourceBarrier(&[crate::host::transition(
+                        input,
+                        D3D12_RESOURCE_STATE_COPY_DEST,
+                        read,
+                    )]);
                 }
                 let three = |at: usize| [v[at], v[at + 1], v[at + 2]];
                 // The car's marks, as the game's present records them (`crate::dlssfg`'s `car_field`), where the
@@ -1352,7 +1786,8 @@ mod tests {
                         shadow: context.patched.interpolation && crate::fgcar::shadow_on(),
                         fov: v[6],
                     };
-                    let mask = car.get_or_insert_with(|| crate::fgcar::mask::Mask::new(render).unwrap());
+                    let mask =
+                        car.get_or_insert_with(|| crate::fgcar::mask::Mask::new(render).unwrap());
                     Some(mask.record(&list, &from).unwrap())
                 } else {
                     None
@@ -1380,21 +1815,43 @@ mod tests {
                     distortion,
                 };
                 context.generate(&list, &frame).unwrap();
-                list.ResourceBarrier(&[crate::host::transition(&output, written, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
-                list.CopyTextureRegion(&in_buffer(&back.0, size, format, 4), 0, 0, 0, &in_texture(&output), None);
-                list.ResourceBarrier(&[crate::host::transition(&output, D3D12_RESOURCE_STATE_COPY_SOURCE, written)]);
+                list.ResourceBarrier(&[crate::host::transition(
+                    &output,
+                    written,
+                    D3D12_RESOURCE_STATE_COPY_SOURCE,
+                )]);
+                list.CopyTextureRegion(
+                    &in_buffer(&back.0, size, format, 4),
+                    0,
+                    0,
+                    0,
+                    &in_texture(&output),
+                    None,
+                );
+                list.ResourceBarrier(&[crate::host::transition(
+                    &output,
+                    D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    written,
+                )]);
                 list.Close().unwrap();
                 queue.ExecuteCommandLists(&[Some(list.cast().unwrap())]);
                 queue.Signal(&fence, n as u64 + 1).unwrap();
                 let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
                 while fence.GetCompletedValue() < n as u64 + 1 {
-                    assert!(std::time::Instant::now() < until, "the card does not answer: {:?}", device.GetDeviceRemovedReason());
+                    assert!(
+                        std::time::Instant::now() < until,
+                        "the card does not answer: {:?}",
+                        device.GetDeviceRemovedReason()
+                    );
                     std::thread::sleep(std::time::Duration::from_millis(1));
                 }
                 let row = size[0] as usize * 4;
                 let mut out = Vec::with_capacity(row * size[1] as usize);
                 for y in 0..size[1] as usize {
-                    out.extend_from_slice(std::slice::from_raw_parts(back.1.add(y * pitch(size[0], 4)), row));
+                    out.extend_from_slice(std::slice::from_raw_parts(
+                        back.1.add(y * pitch(size[0], 4)),
+                        row,
+                    ));
                 }
                 std::fs::write(folder.join(format!("generated-{n}.bin")), out).unwrap();
             }

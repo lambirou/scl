@@ -256,7 +256,16 @@ mod display_size_tests {
 
     #[test]
     fn refuses_what_is_not_a_display_size() {
-        for value in ["", "2560", "2560x", "x1440", "abcxdef", "0x0", "100x100", "99999x1440"] {
+        for value in [
+            "",
+            "2560",
+            "2560x",
+            "x1440",
+            "abcxdef",
+            "0x0",
+            "100x100",
+            "99999x1440",
+        ] {
             assert_eq!(parse_display_size(value), None, "{value}");
         }
     }

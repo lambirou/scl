@@ -59,7 +59,11 @@ pub fn start_at(dir: PathBuf, game_dir: Option<PathBuf>, hosted: Option<(u32, u3
     }
     patches::restore_exe();
     let o = match hosted {
-        Some(res) => options::Options { res: Some(res), hosted: true, ..Default::default() },
+        Some(res) => options::Options {
+            res: Some(res),
+            hosted: true,
+            ..Default::default()
+        },
         None => options::options(),
     };
     if o.disable_upscaling != options::DisableUpscaling::Off {
@@ -80,7 +84,11 @@ pub fn start_at(dir: PathBuf, game_dir: Option<PathBuf>, hosted: Option<(u32, u3
             .spawn(move || window::borderless_watcher(mode, res))
             .ok();
     }
-    Started { res: o.res, patching, ini: dir.join("uw-options.ini") }
+    Started {
+        res: o.res,
+        patching,
+        ini: dir.join("uw-options.ini"),
+    }
 }
 
 /// VODKA: whether the patches [`start_at`] asked for are in the game, for
