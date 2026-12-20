@@ -198,10 +198,11 @@ fn present_pacing_switch(value: &str) -> bool {
 }
 
 /// The cadence of the layer's presents: each is authorised at least one
-/// interval after the previous one. An early present is authorised at its
-/// deadline (the fixed grid keeps the rate exact however late a sleep wakes);
-/// a late one is authorised when it came, and the next counts from there (no
-/// burst to catch up). The clock is passed in, so tests can move it by hand.
+/// interval after the previous one. An early present waits for its deadline
+/// and is timestamped at the effective time the wait ended, so wakeup
+/// overshoot is carried into the next interval instead of caught up. A late
+/// one is authorised when it came, and the next counts from there (no burst
+/// to catch up). The clock is passed in, so tests can move it by hand.
 #[derive(Default)]
 pub(crate) struct PresentCadence {
     last: Option<Instant>,
@@ -209,21 +210,20 @@ pub(crate) struct PresentCadence {
 
 impl PresentCadence {
     /// Authorises a present arriving at `now`, sleeping while it is early
-    /// through `sleep`; returns when it was authorised. The first present is
-    /// authorised at once.
+    /// through `sleep`, which returns the effective time after the wait;
+    /// returns that timestamp. The first present is authorised at once.
     pub(crate) fn authorize(
         &mut self,
         now: Instant,
         interval: Duration,
-        mut sleep: impl FnMut(Instant),
+        mut sleep: impl FnMut(Instant) -> Instant,
     ) -> Instant {
         let deadline = match self.last {
             Some(last) => last.checked_add(interval).unwrap_or(now),
             None => now,
         };
         let at = if now < deadline {
-            sleep(deadline);
-            deadline
+            sleep(deadline).max(deadline)
         } else {
             now
         };
@@ -249,6 +249,7 @@ pub(crate) fn pace_present() {
     cadence.authorize(now, interval, |deadline| {
         let wait = deadline.saturating_duration_since(Instant::now());
         sleep_then_spin(wait);
+        Instant::now()
     });
 }
 
@@ -489,10 +490,8 @@ mod tests {
         let interval = Duration::from_micros(16_667);
         let t0 = Instant::now();
         let mut cadence = PresentCadence::default();
-        let mut slept = None;
-        let first = cadence.authorize(t0, interval, |deadline| slept = Some(deadline));
+        let first = cadence.authorize(t0, interval, |_| panic!("the first present does not wait"));
         assert_eq!(first, t0, "the first present is authorised at once");
-        assert_eq!(slept, None, "the first present does not wait");
 
         // (case, arrives after the present before, authorised after it)
         let cases = [
@@ -513,7 +512,10 @@ mod tests {
         for (case, arrives, want) in cases {
             let arrived = last + arrives;
             let mut slept = None;
-            let at = cadence.authorize(arrived, interval, |deadline| slept = Some(deadline));
+            let at = cadence.authorize(arrived, interval, |deadline| {
+                slept = Some(deadline);
+                deadline
+            });
             assert_eq!(at - last, want, "{case}");
             assert_eq!(
                 slept,
@@ -529,7 +531,7 @@ mod tests {
         let interval = Duration::from_micros(16_667);
         let t0 = Instant::now();
         let mut cadence = PresentCadence::default();
-        cadence.authorize(t0, interval, |_| {});
+        cadence.authorize(t0, interval, |_| panic!("the first present does not wait"));
         let late = t0 + Duration::from_millis(100);
         assert_eq!(
             cadence.authorize(late, interval, |_| panic!("a late present does not wait")),
@@ -540,7 +542,10 @@ mod tests {
             let gap = interval * step;
             let arrived = late + Duration::from_millis(u64::from(step));
             let mut slept = None;
-            let at = cadence.authorize(arrived, interval, |deadline| slept = Some(deadline));
+            let at = cadence.authorize(arrived, interval, |deadline| {
+                slept = Some(deadline);
+                deadline
+            });
             assert_eq!(
                 at - late,
                 gap,
@@ -554,16 +559,70 @@ mod tests {
     fn present_cadence_follows_the_current_interval() {
         let t0 = Instant::now();
         let mut cadence = PresentCadence::default();
-        cadence.authorize(t0, Duration::from_millis(16), |_| {});
+        cadence.authorize(t0, Duration::from_millis(16), |_| {
+            panic!("the first present does not wait")
+        });
         let at = cadence.authorize(
             t0 + Duration::from_millis(5),
             Duration::from_millis(33),
-            |_| {},
+            |deadline| deadline,
         );
         assert_eq!(
             at - t0,
             Duration::from_millis(33),
             "a new frame interval applies to the next present"
+        );
+    }
+
+    #[test]
+    fn a_late_wakeup_counts_from_after_the_wait_and_never_shortens_the_next_gap() {
+        let interval = Duration::from_millis(17);
+        let overshoot = Duration::from_millis(5);
+        let t0 = Instant::now();
+        let mut cadence = PresentCadence::default();
+        assert_eq!(
+            cadence.authorize(t0, interval, |_| {
+                panic!("the first present does not wait")
+            }),
+            t0,
+            "the first present is authorised at once"
+        );
+
+        // A present 5ms after the first waits for the 17ms deadline, but the
+        // wait wakes 5ms late. It is timestamped at t0 + 22ms, not t0 + 17ms.
+        let mut slept = None;
+        let second = cadence.authorize(t0 + Duration::from_millis(5), interval, |deadline| {
+            slept = Some(deadline);
+            deadline + overshoot
+        });
+        assert_eq!(
+            slept,
+            Some(t0 + interval),
+            "the early present sleeps to its deadline"
+        );
+        assert_eq!(
+            second,
+            t0 + interval + overshoot,
+            "the present is timestamped after the wait, not at its missed deadline"
+        );
+
+        // The next present arrives 5ms after that effective wake (t0 + 27ms).
+        // Its deadline is a full 17ms after t0 + 22ms (t0 + 39ms), not t0 + 34ms.
+        let third_arrived = second + Duration::from_millis(5);
+        let mut slept = None;
+        let third = cadence.authorize(third_arrived, interval, |deadline| {
+            slept = Some(deadline);
+            deadline
+        });
+        assert_eq!(
+            slept,
+            Some(second + interval),
+            "the next present waits a full interval from the effective wake time"
+        );
+        assert_eq!(
+            third - second,
+            interval,
+            "a 5ms wakeup overshoot leaves a 17ms gap, never 12ms"
         );
     }
 }

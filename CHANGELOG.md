@@ -8,11 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - Opt-in present pacing (`SCL_PRESENT_PACING=1|on`, default off): the layer's
   own swap chain presents are authorised at least one effective frame interval
-  after the previous one, and a late frame counts from when it came so it never
-  causes a catch-up burst. Inspired by PengVIn's present cadence. When frame
-  generation drives the presents (including through AMD's swap chain), its
-  pacer keeps the cadence and this switch leaves it alone; captures still read
-  back before the paced present.
+  after the previous one. After a wait, the next interval counts from the
+  effective wake time so timer overshoot is not caught up, and a late frame
+  counts from when it came so it never causes a catch-up burst. Inspired by
+  PengVIn's present cadence. When frame generation drives the presents
+  (including through AMD's swap chain), its pacer keeps the cadence and this
+  switch leaves it alone; captures still read back before the paced present.
 - Reproducible benchmark metrics: `results.csv` now records frames ≥ 50 ms
   (`slow_50`), frames ≥ 100 ms (`slow_100`) and worst frame (`max_ms`);
   `tools/benchmark_compare.py` compares median runs between two result files;
