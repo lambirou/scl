@@ -17476,6 +17476,12 @@ impl Host {
             if let Some((buffer, footprint)) = capture {
                 crate::capture::save_read_back(frame, &buffer, &footprint);
             }
+            // Frame generation shows its pictures on its own pacer and returned
+            // above; here the layer presents the title's frame itself, so with
+            // `SCL_PRESENT_PACING` on this Present keeps one interval after the
+            // last one it made, and a late frame counts from when it came. The
+            // capture (if any) was read back above, before this wait.
+            crate::frame::pace_present();
             {
                 let _zone = scl_tracy::zone!("swap chain Present");
                 let called = std::time::Instant::now();
