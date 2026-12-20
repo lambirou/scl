@@ -188,7 +188,7 @@ fn localize_start_reason(why: &str) -> &str {
         "no hook of the condition of the settings manager's update" => {
             "setting.start_reason.no_update_hook"
         }
-        "neither DLSS nor FSR is there, or no hook of the title's frame reset" => {
+        "FSR is not there, or no hook of the title's frame reset" => {
             "setting.start_reason.no_upscaler_or_reset"
         }
         _ => return why,
@@ -258,9 +258,9 @@ mod tests {
     fn a_byte_order_mark_does_not_hide_the_first_line() {
         // Notepad's "UTF-8 with BOM" and PowerShell 5's `-Encoding UTF8`
         // start the file with U+FEFF.
-        let file = File::parse("\u{FEFF}upscaler = fsr ; comment\n[picture]\nreflex = on\n");
+        let file = File::parse("\u{FEFF}upscaler = fsr ; comment\n[picture]\nantilag2 = on\n");
         let entries: Vec<(&str, &str)> = file.entries().map(|e| (e.key, e.value)).collect();
-        assert_eq!(entries, [("upscaler", "fsr"), ("reflex", "on")]);
+        assert_eq!(entries, [("upscaler", "fsr"), ("antilag2", "on")]);
         assert_eq!(file.strays().count(), 0);
 
         let commented = File::parse("\u{FEFF}; The settings\n[picture]\n");
@@ -293,21 +293,21 @@ mod tests {
     #[test]
     fn a_value_changed_from_the_menu_keeps_its_lines_comment() {
         let mut file = File::parse(
-            "[picture]\nupscaler = fsr ; best on my card\nreflex = on # boost stutters\nsharpening = 0.5\n",
+            "[picture]\nupscaler = off ; best on my card\nantilag2 = on # keep this comment\nsharpening = 0.5\n",
         );
-        file.set("upscaler", "dlss", Page::Picture);
-        file.set("reflex", "off", Page::Picture);
+        file.set("upscaler", "fsr", Page::Picture);
+        file.set("antilag2", "off", Page::Picture);
         file.set("sharpening", "0.2", Page::Picture);
         assert_eq!(
             file.text(),
-            "[picture]\nupscaler = dlss ; best on my card\nreflex = off # boost stutters\nsharpening = 0.2\n"
+            "[picture]\nupscaler = fsr ; best on my card\nantilag2 = off # keep this comment\nsharpening = 0.2\n"
         );
         let entries: Vec<(&str, &str)> = file.entries().map(|e| (e.key, e.value)).collect();
         assert_eq!(
             entries,
             [
-                ("upscaler", "dlss"),
-                ("reflex", "off"),
+                ("upscaler", "fsr"),
+                ("antilag2", "off"),
                 ("sharpening", "0.2")
             ]
         );

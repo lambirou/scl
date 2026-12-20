@@ -249,9 +249,6 @@ unsafe extern "C" fn look_returned(_rax: u64, slot: *mut u64) {
     let mut tick = TICK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let locked = tick.record(now_us(), now_ms, block_locked);
     let changed = LOOK_LOCKED_BY_BLOCK.swap(locked, Ordering::Relaxed) != locked;
-    if changed {
-        scl_gpu::framewarp::set_look_locked(locked);
-    }
     drop(tick);
     if changed {
         tracing::info!(locked, "mouse aiming: LookInputBlock camera-look lock state changed");
@@ -367,7 +364,6 @@ fn take_delta(block: usize, engine_ms: u32, scale: [f32; 2]) -> (i32, i32) {
     let (dx, dy) = RAW_DELTA.take();
     // Only a fresh drain advances the watermark. A second camera can reuse
     // this latch while new raw packets are already queued for the next tick.
-    scl_gpu::framewarp::mark_input_consumed(scale);
     *latch = (block, now, engine_ms, dx, dy);
     (dx, dy)
 }
@@ -412,7 +408,6 @@ fn discard_raw() {
     let mut latch = LATCH.lock().unwrap_or_else(|e| e.into_inner());
     *latch = (0, 0, 0, 0, 0);
     RAW_DELTA.clear();
-    scl_gpu::framewarp::discard_mouse();
 }
 
 /// Discards accumulated raw mouse counts so camera transitions do not jump.
@@ -814,10 +809,7 @@ fn raw_input(lparam: isize) {
             STICK_DELTA.add(mouse.lLastX, mouse.lLastY);
         } else {
             // Serialize the pair of writes with the drain in take_delta.
-            let _guard = scl_gpu::framewarp::active()
-                .then(|| LATCH.lock().unwrap_or_else(|e| e.into_inner()));
             RAW_DELTA.add(mouse.lLastX, mouse.lLastY);
-            scl_gpu::framewarp::record_mouse_counts(mouse.lLastX, mouse.lLastY);
         }
     }
 }

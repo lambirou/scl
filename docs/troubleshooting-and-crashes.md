@@ -8,7 +8,7 @@ Use this guide to diagnose any startup error, exit code, or mid-game crash in se
 
 | Exit Code (Decimal) | Hex Code | Meaning | Primary Fix |
 |---|---|---|---|
-| **`-2005270523`** | `0x887A0005` | `DXGI_ERROR_DEVICE_REMOVED` (GPU hung / driver reset) | **NVIDIA:** Run `scl.exe nv-profile --mb 2048` (or `1024`) as Admin.<br>**AMD / Low VRAM:** Use `series-s.cmd`, lower `stream_budget`, delete `SCL\cache`. |
+| **`-2005270523`** | `0x887A0005` | `DXGI_ERROR_DEVICE_REMOVED` (GPU hung / driver reset) | Use `series-s.cmd`, lower `stream_budget`, delete `SCL\cache`, update the AMD Adrenalin driver. |
 | **`-1073741819`** | `0xC0000005` | Access Violation (most common during shader compile on **AMD RX 9060 XT / 9070 / 9070 XT**) | Update to **Enhanced v2+** (`SHA-256: 19FC9199...`), **delete `SCL\cache`**, and relaunch. |
 | **`-1073740791`** | `0xC0000409` | Intentional abort (`WaterTarget: no host copy of the texture; stopping`) | **Laptops/Dual-GPU:** Force `SCL\bin\scl.exe` to **High Performance GPU** in Windows Graphics Settings.<br>**8 GB GPUs:** Use `series-s.cmd` and set `stream_budget = 2500` in `options.ini`. |
 | **`-2147483645`** | `0x80000003` | Engine breakpoint / assertion (`int3`) | Check the `+0x...` offset in `SCL\data\7952987A\crashes.log` against **Section 3** below! (Usually missing `ttdb_graphics.ttpf` or custom `resolution` in `settings.ini`). |
@@ -18,14 +18,7 @@ Use this guide to diagnose any startup error, exit code, or mid-game crash in se
 ## 2. Detailed Fixes for Common Errors
 
 ### A. `exit -2005270523` (`0x887A0005` / `0x887A0006` Device Removed)
-- **On NVIDIA GPUs:** Almost always caused by NVIDIA's default **512 MiB shader heap** filling up once ~2,200+ ray-tracing/compute pipelines are loaded right after the loading screen.
-  - **Fix:** Open **PowerShell as Administrator** and run one command:
-    ```powershell
-    & "C:\path\to\SCL\bin\scl.exe" nv-profile --mb 2048
-    ```
-    *(Use `--mb 1024` on 8 GB cards.)* Verify it applied by running `& "C:\path\to\SCL\bin\scl.exe" nv-profile`.
-  - Make sure **Resizable BAR** is enabled in BIOS and Windows **Hardware-Accelerated GPU Scheduling (HAGS)** is on.
-- **On AMD GPUs (e.g., RX 6700 XT / 6900 XT / 7000 / 9000):**
+- **On supported AMD GPUs (RDNA 2 or newer: RX 6000 / 7000 / 9000):**
   - Launch with **`series-s.cmd`** first (Series X mode allocates significantly larger heaps and ray-tracing pools).
   - Delete `SCL\cache` after updating drivers or `scl.exe`.
   - In `options.ini`, set `stream_budget = 2500` (for 8–12 GB cards) to prevent VRAM eviction hangs during world entry.
@@ -43,8 +36,8 @@ Use this guide to diagnose any startup error, exit code, or mid-game crash in se
 
 ### C. `exit -1073740791` (`WaterTarget: no host copy of the texture; stopping`)
 - **Cause:** `scl` could not allocate the host D3D12 texture/readback copy for `WaterTarget` at startup.
-- **Fix 1 (90% of cases — Laptops & Desktop CPUs with iGPUs like Ryzen 7000/9000 or Intel non-F):**
-  - Windows routed `scl.exe` to your integrated Radeon/Intel graphics instead of your dedicated GPU!
+- **Fix 1 (90% of cases — laptops and desktops with an integrated Radeon GPU):**
+  - Windows routed `scl.exe` to your integrated Radeon graphics instead of your dedicated AMD GPU.
   - Go to **Windows Settings > System > Display > Graphics**, click **Add desktop app**, browse to `SCL\bin\scl.exe`, and set it to **High Performance**.
 - **Fix 2 (Tight VRAM on 6–8 GB GPUs):**
   - Use **`series-s.cmd`** (not `series-x.cmd`).
@@ -53,7 +46,7 @@ Use this guide to diagnose any startup error, exit code, or mid-game crash in se
 
 ### D. `Error: no replacement shaders: none of these folders exists`
 - **Cause:** You ran `scl.exe` outside the SCL runtime folder (or compiled from source and ran `target\release\scl.exe` directly without `SCL_SHADER_REPLACE`).
-- **Fix:** Copy `scl.exe` into your full SCL package's **`SCL\bin\`** folder (right beside `shader-replace\`, `dlss\`, and `fsr\`), and start the game via `series-s.cmd` or `series-x.cmd`.
+- **Fix:** Copy `scl.exe` into your full SCL package's **`SCL\bin\`** folder (right beside `shader-replace\` and `fsr\`), and start the game via `series-s.cmd` or `series-x.cmd`.
 
 ### E. Command Prompt Opens and Closes Immediately
 - **Cause:** Either `configure.cmd` was never run (`no game-dir.txt`), `game-dir.txt` points to the wrong folder (no `game_scarlett_master.exe`), `options.ini` has an invalid value (`frame_rate` only accepts `30`, `40`, or `60`), or you double-clicked `scl.exe` directly.
@@ -78,12 +71,12 @@ Match the **`+0x...`** offset after `dll` to the table below:
 - **Exact Cause:** Changing `resolution` in `SCL\data\7952987A\settings.ini` or the `F10` menu away from the console preset's native output size (`3840x2160` on `series-x.cmd`, `1920x1080` on `series-s.cmd`) — such as forcing `2560x1440` or `1920x1080` on Series X, or forcing an ultrawide size — causes the engine's UI render-target pool check to assert at `+0x247af2d`.
 - **Fix:**
   1. Open `SCL\data\7952987A\settings.ini` and **delete the `resolution = ...` line** so the game boots cleanly again.
-  2. Keep Output Resolution at default (`3840x2160` on Series X, `1920x1080` on Series S) and use **`Upscaler Scale`** in the `F10` menu (`DLSS Quality` / `Balanced` / `Performance`) to adjust internal rendering resolution!
+  2. Keep Output Resolution at default (`3840x2160` on Series X, `1920x1080` on Series S) and use **`Upscaler Scale`** in the `F10` menu (`FSR Quality` / `Balanced` / `Performance`) to adjust internal rendering resolution!
   3. For **21:9 / 32:9 Ultrawide**, install the [VI-Ultrawide](https://github.com/outcome/VI-Ultrawide) mod rather than editing `settings.ini` alone.
 
 ### `+0x2219650` — Crashes During Boot Screens on Series S
 - **Registers:** `rdx = rdi = 0x882000`, `r8 = rsi = 0x10000`
-- **Exact Cause:** Series S mode does not support native `1920x1080` DLAA (`upscaler_scale = 1.0`).
+- **Exact Cause:** Series S mode does not support native `1920x1080` FSR native AA (`upscaler_scale = 1.0`).
 - **Fix:** Open `SCL\data\7952987A\settings.ini` and change `upscaler_scale` to `quality` (`0.67`) or `performance` (`0.5`), or use `series-x.cmd`.
 
 ### `+0x2237178` or `+0x2237320` — Crashes Within 1 Second (`System Init, Frame 0`)
@@ -119,10 +112,8 @@ Match the **`+0x...`** offset after `dll` to the table below:
   - *(Note: if the caller icon or subtitles shimmer/flicker while FSR Frame Generation is enabled, try toggling **Frame Generation: Off** in `F10`.)*
 - **Windows Defender Flagging `scl.exe` / `scl.zip`:**
   - False positive: `scl.exe` is an unsigned Rust compatibility layer that maps and patches an Xbox PE executable in memory, which triggers generic heuristic detections. Full GPL-3.0 source is in this repository if you prefer to audit and run `cargo build --release -p scl` yourself.
-- **GTX 10-Series (Pascal, e.g., GTX 1080 Ti) / Older GPUs Without DXR or Mesh Shaders:**
-  - The game heavily uses DirectX 12 Ultimate features (Shader Model 6.6, hardware ray tracing / DXR, tiled resources). Cards without DXR / SM 6.6 (GTX 10-series, GTX 16-series) are not supported by SCL's GPU layer.
-- **Linux / Proton (`vkd3d-proton`):**
-  - SCL targets Windows 10/11 x64 D3D12 + NGX directly. For Linux/Proton, **Darner** currently includes dedicated Wine/Proton `/dev/shm` memory and compiler workarounds.
+- **Unsupported hardware and platforms:**
+  - SCL supports only **AMD Radeon RDNA 2 or newer cards** on **Windows 10/11 x64**. Older AMD cards (RX 5000, Vega, Polaris) are not supported and are rejected at startup.
 
 ---
 

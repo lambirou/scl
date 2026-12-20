@@ -5,6 +5,8 @@
 //! BCPack textures, audio codecs (XMA2, Opus), and the zlib streams used by
 //! hardware decompression.
 
+#[cfg(not(windows))]
+compile_error!("SCL supports only Windows 10/11 x64");
 pub(crate) mod envshim;
 
 pub mod abc;

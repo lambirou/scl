@@ -252,11 +252,11 @@ options: {}
     crate::hooks::render_phases(&hash, image.base());
     crate::hooks::fence_wait(&hash, image.base());
     crate::hooks::render_phases_create(&hash, image.base());
-    crate::hooks::reflex(&hash, image.base());
+    crate::hooks::upscaler_frame_hooks(&hash, image.base());
     crate::hooks::global_tables(&hash, image.base());
     crate::hooks::descriptor_tables(&hash, image.base());
     crate::hooks::wcheap_final(&hash, image.base());
-    dlss(&hash, &image)?;
+    upscaler(&hash, &image)?;
     crate::hooks::view_pool_free(&hash, image.base());
     crate::hooks::stream_band_choice(&hash, image.base());
     crate::hooks::settings(&hash, image.base());
@@ -365,19 +365,19 @@ fn bvh_builder(image: &scl_loader::LoadedImage, hash: &str) -> Result<()> {
 }
 
 /// Unless `SCL_UPSCALER=off`: the title's FidelityFX upscaler is answered
-/// by DLSS or FSR (`scl_gpu::dlss`, `scl_gpu::fsr`): the four
-/// FidelityFX imports go to the layer and the title's upscaler pick is
-/// detoured to the FidelityFX path. Everything is checked first (the build's
-/// hooks, the imports, NGX and AMD's runtime on the host device); each of
-/// the two missing is said, and with neither the title is left as it is.
-fn dlss(hash: &str, image: &scl_loader::LoadedImage) -> Result<()> {
-    use scl_hle::dlss;
-    if !dlss::wanted() {
+/// by AMD FSR (`scl_gpu::upscale`, `scl_gpu::fsr`): the four FidelityFX
+/// imports go to the layer and the title's upscaler pick is detoured to the
+/// FidelityFX path. Everything is checked first (the build's hooks, the
+/// imports and AMD's runtime on the host device); when FSR is missing the
+/// title is left as it is.
+fn upscaler(hash: &str, image: &scl_loader::LoadedImage) -> Result<()> {
+    use scl_hle::upscale;
+    if !upscale::wanted() {
         return Ok(());
     }
     let not_used = |why: &str| {
-        println!("dlss           not used: {why}");
-        dlss::not_used(why);
+        println!("upscaler       not used: {why}");
+        upscale::not_used(why);
     };
     const DLL: &str = "amd_fidelityfx_loader_xbox";
     let Some(mode) = scl_game::hooks::hooks(hash).and_then(|h| h.upscaler_mode) else {
@@ -387,14 +387,14 @@ fn dlss(hash: &str, image: &scl_loader::LoadedImage) -> Result<()> {
     let imports = [
         (
             "ffxCreateContext",
-            dlss::create_context as *const () as usize,
+            upscale::create_context as *const () as usize,
         ),
         (
             "ffxDestroyContext",
-            dlss::destroy_context as *const () as usize,
+            upscale::destroy_context as *const () as usize,
         ),
-        ("ffxDispatch", dlss::dispatch as *const () as usize),
-        ("ffxQuery", dlss::query as *const () as usize),
+        ("ffxDispatch", upscale::dispatch as *const () as usize),
+        ("ffxQuery", upscale::query as *const () as usize),
     ];
     if let Some((missing, _)) = imports
         .iter()
@@ -403,26 +403,14 @@ fn dlss(hash: &str, image: &scl_loader::LoadedImage) -> Result<()> {
         not_used(&format!("no import {missing}"));
         return Ok(());
     }
-    // Each upscaler readied by itself: one missing leaves the other.
-    let mut ready = false;
-    for (upscaler, name, prepared) in [
-        (dlss::DLSS, "DLSS", dlss::prepare()),
-        (dlss::FSR, "FSR", scl_hle::fsr::prepare()),
-    ] {
-        match prepared {
-            Ok(line) => {
-                println!("dlss           {name}: {line}");
-                ready = true;
-            }
-            Err(why) => {
-                println!("dlss           {name} not there: {why}");
-                dlss::missing(upscaler, &why);
-            }
+    match scl_hle::fsr::prepare() {
+        Ok(line) => println!("upscaler       FSR: {line}"),
+        Err(why) => {
+            println!("upscaler       FSR not there: {why}");
+            upscale::missing(upscale::FSR, &why);
+            not_used("FSR is not there");
+            return Ok(());
         }
-    }
-    if !ready {
-        not_used("neither DLSS nor FSR is there");
-        return Ok(());
     }
     // The imports first: only the FidelityFX path calls them, and it is not
     // taken until the pick is detoured. The console's FidelityFX code is
@@ -434,10 +422,10 @@ fn dlss(hash: &str, image: &scl_loader::LoadedImage) -> Result<()> {
     if crate::hooks::upscaler_mode(image.base(), &mode) {
         // Frame generation goes by the upscaler dispatch's inputs.
         crate::hooks::camera_source(hash, image.base());
-        // Each generator's answer: NGX's where DLSS's prepare made it
-        // ready, AMD's where its runtime loads (`scl_hle::ffx::prepare`).
-        for line in scl_hle::dlssfg::prepare() {
-            println!("dlss           {line}");
+        // FSR frame generation's answer: AMD's runtime loads
+        // (`scl_hle::ffx::prepare`).
+        for line in scl_hle::framegen::prepare() {
+            println!("upscaler       {line}");
         }
     }
     Ok(())

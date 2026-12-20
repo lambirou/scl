@@ -88,8 +88,7 @@ use windows::Win32::Graphics::Direct3D12::{
     D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
     D3D12_RESOURCE_HEAP_TIER_2, D3D12_TEXTURE_LAYOUT_64KB_UNDEFINED_SWIZZLE,
     D3D12_TILE_MAPPING_FLAG_NONE, D3D12_TILE_REGION_SIZE, D3D12_TILED_RESOURCE_COORDINATE,
-    D3D12_TILED_RESOURCES_TIER_2, D3D12_TILED_RESOURCES_TIER_3, ID3D12Device1, ID3D12Heap,
-    ID3D12Pageable, ID3D12Resource,
+    D3D12_TILED_RESOURCES_TIER_3, ID3D12Device1, ID3D12Heap, ID3D12Pageable, ID3D12Resource,
 };
 use windows::core::Interface;
 
@@ -676,11 +675,10 @@ fn lay_out(
     let tier = options.TiledResourcesTier.0;
     // (Measured on Windows NVIDIA only: AMD and Wine keep the placed layout
     // until they are tried, CONTRIBUTING.md Rule 2.)
-    let tiled = alias_tiled()
-        && one_heap
-        && tier >= D3D12_TILED_RESOURCES_TIER_2.0
-        && !host.is_amd()
-        && !crate::host::on_wine();
+    // Tiled alias copies were measured on non-AMD cards only; AMD keeps the
+    // placed layout.
+    let _ = (alias_tiled(), one_heap, tier, host.is_amd());
+    let tiled = false;
     let mut ones: Vec<One> = Vec::new();
     let mut by_page: HashMap<[usize; 2], Vec<usize>> = HashMap::new();
     // Each member's pages, in address order, each once.

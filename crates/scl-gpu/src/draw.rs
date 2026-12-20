@@ -3644,21 +3644,11 @@ impl State {
         if crate::host::host().is_none() {
             return;
         }
-        let depth_view = crate::descriptor::dsv_record(depth);
         // The targets that are set on this list already (the title sets its targets anew
         // before many of its draws): their host views are made and set, and stand as long
         // as the views name the same resources with the same host textures behind them,
         // and no pass of ours left the list with targets of its own. (After scl a6ec222,
         // which compares the views alone.)
-        let same = self.targets_set
-            && !list.pass_state_is_left()
-            && depth_view == self.depth_view
-            && handles.len() == self.target_views.len()
-            && handles
-                .iter()
-                .zip(&self.target_views)
-                .all(|(&h, set)| crate::descriptor::rtv_record(h).as_ref() == Some(set))
-            && self.targets_hosts == hosts_key(&self.target_views, self.depth_view.as_ref());
         let next_depth = crate::descriptor::dsv_record(depth);
         let mut same = self.targets_set
             && next_depth == self.depth_view
@@ -3722,7 +3712,7 @@ impl State {
         self.targets.clear();
         let mut rtvs = std::mem::take(&mut self.scratch.rtvs);
         rtvs.clear();
-        let collect_rr = crate::rr::gbuffer::active();
+        let collect_rr = false;
         let mut gb_slots = if collect_rr {
             Vec::with_capacity(self.target_views.len())
         } else {
@@ -3770,9 +3760,6 @@ impl State {
             Some(host.dsv(texture, dd.as_ref()))
         });
         self.targets_hosts = hosts_key(&self.target_views, self.depth_view.as_ref());
-        if collect_rr {
-            crate::rr::gbuffer::bound(&gb_slots, self.depth, gb_depth_fmt);
-        }
         self.targets_key = self
             .targets
             .iter()
@@ -6696,20 +6683,7 @@ impl State {
     }
 
     fn observe_rr_dispatch(&self, p: &HostPipeline) {
-        if !crate::rr::ready() {
-            return;
-        }
-        if p.stages.iter().any(|s| s.shader.hash == "71883e40620a567a") {
-            let words = self.probe_view_words(true, 1, 152, 0, 120);
-            if !words.is_empty() {
-                crate::rr::note_view(&words);
-            }
-        }
-        if p.stages.iter().any(|s| s.shader.hash == "63381c3250b287fa")
-            && let Some(resource) = self.resolve_table_resource(true, 1, 56)
-        {
-            crate::rr::note_hit_distance(resource);
-        }
+        let _ = p;
     }
     /// The host slot of the title's slot that the table entry `u` names,
     /// made from the title's record, and the memory of its view made

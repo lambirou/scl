@@ -181,19 +181,13 @@ fn session(t: u32) -> u32 {
 }
 
 /// Frame generation now: frames shown for each of the title's (0: off), its name, whether it is
-/// AMD's (one added to each), and whether Streamline presents the generated frames (our presents
-/// then count only the title's).
+/// AMD's (one added to each).
 pub(super) fn generation() -> (u32, &'static str, bool, bool) {
-    // SCL: Intel's swap chain (`crate::xefg`) shows its own count of pictures for each the
-    // layer presents; Streamline's path is SCL's only.
-    if let Some((_, shown_each)) = crate::xefg::status() {
-        return (shown_each, "XeSS", false, false);
-    }
-    match crate::dlssfg::running() {
+    match crate::framegen::running() {
         Some(g) => (
-            crate::dlssfg::generated_each() + 1,
+            crate::framegen::generated_each() + 1,
             g.name(),
-            matches!(g, crate::dlssfg::Generator::Fsr),
+            matches!(g, crate::framegen::Generator::Fsr),
             false,
         ),
         None => (0, "", false, false),
@@ -379,7 +373,7 @@ mod sampler {
                 refreshed: None,
                 presents: VecDeque::with_capacity(PRESENT_SAMPLES + 1),
                 rt: Seen::new(crate::rt::activity().0),
-                upscales: Seen::new(crate::dlss::last_upscale().0),
+                upscales: Seen::new(crate::upscale::last_upscale().0),
             });
         }
         let s = held.as_mut().expect("made above");
@@ -463,7 +457,7 @@ mod sampler {
         let name = match name.split_once(' ') {
             Some((maker, rest))
                 if scl_core::i18n::display_width(name) > room
-                    && matches!(maker, "AMD" | "Intel" | "NVIDIA") =>
+                    && matches!(maker, "AMD" | "Intel") =>
             {
                 rest
             }
@@ -537,10 +531,7 @@ mod sampler {
             return Some(name);
         }
         let name = bare(&crate::host::host()?.adapter_name());
-        let name = name
-            .strip_prefix("AMD ")
-            .or_else(|| name.strip_prefix("NVIDIA "))
-            .unwrap_or(&name);
+        let name = name.strip_prefix("AMD ").unwrap_or(&name);
         Some(NAME.get_or_init(|| {
             if name.is_empty() {
                 "GPU".to_owned()
@@ -820,21 +811,19 @@ mod sampler {
             // The title's frames: the last second's rate, large, and its
             // frame time; after the rate, in brackets, what the swap chain
             // was given while frame generation runs.
-            let each = crate::dlssfg::generated_each();
-            // Intel's swap chain (`crate::xefg`) shows this many pictures for each the layer presents.
-            let xess = crate::xefg::status().map(|(_, shown_each)| shown_each);
+            let each = crate::framegen::generated_each();
             let shown = match (self.presents.front(), self.presents.back()) {
-                (Some(&(t0, c0)), Some(&(t1, c1))) if (each > 0 || xess.is_some()) && t1 > t0 => {
+                (Some(&(t0, c0)), Some(&(t1, c1))) if each > 0 && t1 > t0 => {
                     let rate = (c1 - c0) as f64 / t1.duration_since(t0).as_secs_f64();
                     // Under AMD's swap chain only the title's own pictures
                     // are presented by the layer; the swap chain shows the
                     // generated ones besides (`crate::fsrfg::proxy`).
                     let amd = crate::fsrfg::proxy()
-                        && crate::dlssfg::running() == Some(crate::dlssfg::Generator::Fsr);
-                    Some(match xess {
-                        Some(shown_each) => rate * f64::from(shown_each),
-                        None if amd => rate * f64::from(each + 1),
-                        None => rate,
+                        && crate::framegen::running() == Some(crate::framegen::Generator::Fsr);
+                    Some(if amd {
+                        rate * f64::from(each + 1)
+                    } else {
+                        rate
                     })
                 }
                 _ => None,
@@ -1045,17 +1034,16 @@ mod sampler {
             // the version AMD's runtime runs), its mode and its render and
             // output size; else the title's own, or, dim, the one the title
             // was last told (it upscales nothing now).
-            let (dispatches, kind, [rw, rh, ow, oh]) = crate::dlss::last_upscale();
+            let (dispatches, kind, [rw, rh, ow, oh]) = crate::upscale::last_upscale();
             let upscaling = self.upscales.live(dispatches, now);
             let named = |kind: u32| match kind {
-                crate::dlss::DLSS => "DLSS".to_owned(),
-                crate::dlss::FSR => fsr(crate::fsr::version()),
+                crate::upscale::FSR => fsr(crate::fsr::version()),
                 _ => scl_core::i18n::text("perf.title_own").to_owned(),
             };
-            let told = crate::dlss::told();
+            let told = crate::upscale::told();
             let (upscaler, upscaler_tone) = match told {
                 _ if upscaling => (named(kind), Tone::Rgb(GENERATED)),
-                crate::dlss::OWN => (named(told), Tone::Value),
+                crate::upscale::OWN => (named(told), Tone::Value),
                 _ => (named(told), Tone::Dim),
             };
             rows.push(line(
@@ -1079,33 +1067,9 @@ mod sampler {
             // Frame generation: the generator that generates now, its
             // version (FSR's as AMD's runtime named it for the context it
             // made) and the frames shown for each of the title's.
-            let (fg, fg_tone) = match crate::dlssfg::running() {
-                // Intel's XeSS frame generation (`crate::xefg`): its version and the frames shown to each of the title's.
-                _ if crate::xefg::status().is_some() => {
-                    let (v, shown) = crate::xefg::status().unwrap_or_default();
-                    (format!("XeSS {v} {shown}x"), Tone::Rgb(GENERATED))
-                }
-                // Intel's swap chain presents, but another generator is named in the menu: nothing
-                // generates in this run (the one named takes over at the next start).
-                _ if crate::xefg::presents() && !crate::xefg::generating_named() => {
-                    ("off (restart to switch from XeSS)".to_owned(), Tone::Dim)
-                }
-                // Named in the menu with its frame generation off.
-                _ if crate::xefg::presents()
-                    && !crate::xefg::by_variable()
-                    && crate::dlssfg::asked_count() == 0 =>
-                {
-                    (
-                        scl_core::i18n::text("menu.choice.off").to_owned(),
-                        Tone::Dim,
-                    )
-                }
-                _ if crate::xefg::presents() => ("XeSS (waiting)".to_owned(), Tone::Dim),
-                Some(crate::dlssfg::Generator::Dlss) if each > 0 => {
-                    (format!("DLSS {}x", each + 1), Tone::Rgb(GENERATED))
-                }
-                Some(crate::dlssfg::Generator::Fsr) if each > 0 => (
-                    format!("{} {}x", fsr(crate::dlssfg::fsr_version_made()), each + 1),
+            let (fg, fg_tone) = match crate::framegen::running() {
+                Some(crate::framegen::Generator::Fsr) if each > 0 => (
+                    format!("{} {}x", fsr(crate::framegen::fsr_version_made()), each + 1),
                     Tone::Rgb(GENERATED),
                 ),
                 _ => (
@@ -1198,7 +1162,7 @@ mod sampler {
 
         #[test]
         fn modes_by_the_render_width_on_the_grid() {
-            // Render widths as `crate::dlss::render_size` makes them.
+            // Render widths as `crate::upscale::render_size` makes them.
             assert_eq!(mode_key(1280, 1920), Some("menu.choice.quality"));
             assert_eq!(mode_key(1120, 1920), Some("menu.choice.balanced"));
             assert_eq!(mode_key(960, 1920), Some("menu.choice.performance"));

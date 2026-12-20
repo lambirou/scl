@@ -246,23 +246,19 @@ fn wanted() -> bool {
 /// Whether FSR's frames are generated and shown by AMD's swap chain now.
 fn fsr_by_amd() -> bool {
     crate::fsrfg::proxy()
-        && crate::dlssfg::generated_each() != 0
-        && crate::dlssfg::running() == Some(crate::dlssfg::Generator::Fsr)
+        && crate::framegen::generated_each() != 0
+        && crate::framegen::running() == Some(crate::framegen::Generator::Fsr)
 }
 
 /// Whether frames are being generated in a way Anti-Lag 2 does not run
 /// with: by the layer's own pacing ([`crate::dlssfg`]) or by Intel's swap
 /// chain. Not AMD's swap chain, which works with it.
 fn fg_enabled() -> bool {
-    pauses(
-        crate::dlssfg::generated_each() != 0,
-        fsr_by_amd(),
-        crate::xefg::presents(),
-    )
+    pauses(crate::framegen::generated_each() != 0, fsr_by_amd())
 }
 
-fn pauses(generating: bool, by_amd: bool, intel: bool) -> bool {
-    intel || (generating && !by_amd)
+fn pauses(generating: bool, by_amd: bool) -> bool {
+    generating && !by_amd
 }
 
 /// The driver's interface, or why there is none; looked for at the first
@@ -463,13 +459,9 @@ mod tests {
 
     #[test]
     fn only_amds_swap_chain_generates_beside_it() {
-        assert!(!pauses(false, false, false));
-        assert!(!pauses(true, true, false), "FSR through AMD's swap chain");
-        assert!(
-            pauses(true, false, false),
-            "the layer's own pacing, or DLSS"
-        );
-        assert!(pauses(false, false, true), "Intel's swap chain");
+        assert!(!pauses(false, false));
+        assert!(!pauses(true, true), "FSR through AMD's swap chain");
+        assert!(pauses(true, false), "the layer's own pacing");
     }
 
     #[test]

@@ -368,7 +368,6 @@ fn translation_profile() {
             std::env::set_var(key, value);
         }
     }
-    scl_shader::emit::set_host_amd(host.amd);
     scl_shader::emit::set_host_rdna2(host.rdna2);
     scl_shader::emit::half_convert::set_native(host.native_half);
     scl_shader::emit::set_host_max_wave(host.max_wave);

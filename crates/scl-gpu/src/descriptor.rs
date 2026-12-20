@@ -1532,11 +1532,11 @@ impl Drop for Writing {
 /// is done ([`Stripe`]). Holds no lock; nothing is to be waited for while
 /// a guard is held.
 pub(crate) fn writing(handle: u64) -> Writing {
-    use std::sync::atomic::{Ordering, fence};
+    use std::sync::atomic::Ordering;
     let stripe = stripe(handle);
     stripe.fetch_add(1, Ordering::Relaxed);
     // The count is seen before any of the record's words.
-    fence(Ordering::Release);
+    std::sync::atomic::fence(Ordering::Release);
     Writing(stripe)
 }
 
@@ -1574,7 +1574,7 @@ fn wait_for_writer(stripe: &std::sync::atomic::AtomicU64, observed: u64) {
 pub(crate) fn read_record<const N: usize>(handle: u64) -> [u32; N] {
     #[cfg(test)]
     use read_tests::{read_words, sleep, spin_loop};
-    use std::sync::atomic::{Ordering, fence};
+    use std::sync::atomic::Ordering;
     #[cfg(not(test))]
     use std::{hint::spin_loop, thread::sleep};
     let stripe = stripe(handle);

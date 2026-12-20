@@ -1307,7 +1307,7 @@ mod tests {
                     Flags: flags,
                     ..Default::default()
                 };
-                crate::dlssfg::texture(&desc, state).unwrap()
+                crate::framegen::texture(&desc, state).unwrap()
             };
             let read = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
             let depth = texture(
@@ -1552,7 +1552,7 @@ mod tests {
                 Flags: D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
                 ..Default::default()
             };
-            crate::dlssfg::texture(&desc, state).unwrap()
+            crate::framegen::texture(&desc, state).unwrap()
         };
         let kinds = [
             ("picture", size, format, 4usize),

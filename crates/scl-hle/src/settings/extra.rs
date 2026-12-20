@@ -2,9 +2,7 @@
 //! elsewhere than the settings file: the start options kept in the menu's
 //! own file (read by `scl run` before the title starts, the environment
 //! and the command line going first), the mouse and camera lines of
-//! `controls.ini` (read by `crate::modules::gameinput`), and NVIDIA's
-//! shader heap (read at the start, set by `scl nv-profile` as
-//! Administrator).
+//! `controls.ini` (read by `crate::modules::gameinput`).
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -153,18 +151,6 @@ pub(super) const STARTS: &[Start] = &[
             ("14", "+14 dB"),
         ],
         first: Some("SCL_HAPTICS_GAIN_DB"),
-    },
-    Start {
-        key: "mfg_unlocker",
-        store: Store::Menu,
-        values: OFF_ON,
-        first: Some("SCL_MFG_UNLOCKER"),
-    },
-    Start {
-        key: "fg_backend",
-        store: Store::Menu,
-        values: &[("ngx", "look.fg_backend.scl"), ("streamline", "Streamline")],
-        first: Some("SCL_FG_BACKEND"),
     },
     Start {
         key: "perf_overlay",
@@ -695,88 +681,6 @@ pub(super) fn restart() -> bool {
             false
         }
     }
-}
-
-// ------------------------------------------------------------ shader heap
-
-/// NVIDIA's shader heap for scl.exe as read at the start: none if it
-/// could not be read (no NVIDIA driver), else the profile's size in MiB
-/// (none: the driver's default, 512).
-static HEAP: Mutex<Option<Option<u32>>> = Mutex::new(None);
-
-/// The shader heap as `scl run` read it at the start.
-pub fn shader_heap_is(read: Option<Option<u32>>) {
-    *HEAP.lock().unwrap_or_else(|e| e.into_inner()) = read;
-}
-
-pub(super) fn heap() -> Option<Option<u32>> {
-    *HEAP.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// The sizes `scl nv-profile` sets.
-pub(super) const HEAPS: [u32; 2] = [1024, 2048];
-
-/// The heap's size asked of `scl nv-profile` in this run, if any.
-static ASKED: Mutex<Option<u32>> = Mutex::new(None);
-
-pub(super) fn asked() -> Option<u32> {
-    *ASKED.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-#[link(name = "shell32")]
-unsafe extern "system" {
-    fn ShellExecuteW(
-        hwnd: *mut std::ffi::c_void,
-        verb: *const u16,
-        file: *const u16,
-        params: *const u16,
-        dir: *const u16,
-        show: i32,
-    ) -> isize;
-}
-
-/// Runs `scl nv-profile --mb <mb>` as Administrator (Windows asks first)
-/// for scl.exe and the title's executable. True if it was started.
-pub(super) fn set_heap(mb: u32) -> bool {
-    let Ok(exe) = std::env::current_exe() else {
-        return false;
-    };
-    let mut params = format!("nv-profile --mb {mb}");
-    // `scl run <title exe> ...`: the title's executable by its name.
-    if let Some(title) = std::env::args().nth(2).as_deref().and_then(|a| {
-        std::path::Path::new(a)
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-    }) && title.to_ascii_lowercase().ends_with(".exe")
-    {
-        params.push_str(&format!(" --exe \"{title}\""));
-    }
-    let wide = |t: &str| t.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (verb, file, params) = (wide("runas"), wide(&exe.to_string_lossy()), wide(&params));
-    // SAFETY: zero-ended strings that live through the call; no window.
-    let r = unsafe {
-        ShellExecuteW(
-            std::ptr::null_mut(),
-            verb.as_ptr(),
-            file.as_ptr(),
-            params.as_ptr(),
-            std::ptr::null(),
-            0,
-        )
-    };
-    let started = r > 32;
-    if started {
-        *ASKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(mb);
-    }
-    println!(
-        "settings       menu: shader heap {mb} MiB {}",
-        if started {
-            "asked as Administrator"
-        } else {
-            "not asked (refused)"
-        }
-    );
-    started
 }
 
 #[cfg(test)]

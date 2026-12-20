@@ -186,13 +186,6 @@ pub fn run(
     {
         scl_shader::emit::set_host_max_wave(n);
     }
-    let nvidia = crate::envshim::var("SCL_HOST_NVIDIA")
-        .ok()
-        .is_some_and(|v| {
-            let s = v.trim();
-            s == "1" || s.eq_ignore_ascii_case("on") || s.eq_ignore_ascii_case("true")
-        });
-    scl_shader::emit::set_host_nvidia(nvidia);
     // `SCL_VIEW_HEAP_LIMIT` and `SCL_VIEW_TITLE_LIMIT`: translate with the view heap's null slots a run
     // named (`scl run` sets them from the host's heap: 999999 and 606783 on a heap of 1 000 000 views), so
     // that the code written here is the code that run made.

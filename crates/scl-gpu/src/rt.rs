@@ -204,8 +204,8 @@ static READY: OnceLock<Option<Ready>> = OnceLock::new();
 /// clone of its full size, refused as larger than the range the title gave it ("a copy", about
 /// twice the range), and the title's rays did not meet those structures.
 fn updates_drop_compaction() -> bool {
-    static DROP: OnceLock<bool> = OnceLock::new();
-    *DROP.get_or_init(|| crate::host::host().is_some_and(|h| h.is_nvidia()))
+    // Only NVIDIA cards needed the workaround; SCL is AMD-only now.
+    false
 }
 
 /// `SCL_RT=off` keeps the DXR bindings valid with an empty TLAS.
@@ -3141,7 +3141,6 @@ pub(crate) fn copied(list: usize, dest: u64, source: u64, mode: u32) {
         } else {
             D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE_CLONE
         };
-        let copy_pool = from_range.is_some() && range.is_some();
         // Scoped UAV barriers for CopyRaytracingAccelerationStructure + optional pool copy
         // so unrelated graphics/compute UAVs are not serialized across the GPU: always
         // `from`, `dest` when distinct from `from` (ordering against prior reads/writes
@@ -5021,7 +5020,6 @@ fn give_sizes(
                     8,
                 )
             };
-            copied = true;
             C[C_POST_GIVEN].fetch_add(1, Ordering::Relaxed);
             copied = true;
         }

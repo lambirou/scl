@@ -1,31 +1,16 @@
 //! Startup hardware & driver health advisor for `scl`.
 //!
-//! Checks (read-only, sub-millisecond, no admin required):
-//! 1. Whether an NVIDIA GPU still has the default 512 MiB shader heap (`0x001ABC0F`),
-//!    which can cause `0x887A0005` Device Lost crashes.
-//! 2. Whether desktop RAM is running below its SMBIOS rated speed (XMP/EXPO off).
+//! Checks (read-only, sub-millisecond, no admin required) whether desktop RAM
+//! is running below its SMBIOS rated speed (XMP/EXPO off).
 //!
 //! Set `SCL_NO_ADVISOR=1` to silence.
 
-#[cfg(windows)]
 pub fn check() {
     if crate::envshim::var("SCL_NO_ADVISOR").is_ok_and(|v| v.trim() == "1") {
         return;
     }
 
-    // 1. NVIDIA shader heap check
-    let own = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .unwrap_or_else(|| "scl.exe".to_owned());
-    if let Some(heap_mb) = crate::nvprofile::query_heap_mb(&own) {
-        if heap_mb.is_none_or(|mb| mb < 1024) {
-            eprintln!("{}", scl_core::i18n::text("advisor.nv_heap_warn"));
-            eprintln!("{}", scl_core::i18n::text("advisor.nv_heap_fix"));
-        }
-    }
-
-    // 2. SMBIOS Type 17 RAM speed vs rated speed check (XMP/EXPO off detection)
+    // SMBIOS Type 17 RAM speed vs rated speed check (XMP/EXPO off detection)
     if let Some((configured, rated)) = check_ram_below_rated() {
         eprintln!(
             "{}",
@@ -34,13 +19,9 @@ pub fn check() {
     }
 }
 
-#[cfg(not(windows))]
-pub fn check() {}
-
 /// Reads SMBIOS Type 17 (Memory Device) tables via `GetSystemFirmwareTable('RSMB', 0)`.
 /// Returns `Some((configured_mts, rated_mts))` if any populated DIMM is running
 /// meaningfully below its rated speed (e.g., 2133 vs 3200 MT/s).
-#[cfg(windows)]
 fn check_ram_below_rated() -> Option<(u16, u16)> {
     const RSMB: u32 = u32::from_be_bytes(*b"RSMB");
     unsafe extern "system" {

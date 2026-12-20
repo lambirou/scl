@@ -974,9 +974,6 @@ impl HostPipeline {
             return refuse("graphics state not kept (plain description)", shaders);
         }
         let host = host()?;
-        let any_stage_stores = stages
-            .iter()
-            .any(|&(s, _, quad)| translation(s, quad, fallback).is_none_or(|t| t.stores));
         // System root SRVs bound to the same GPU VA in every stage (the heap's
         // shifts/strides tables and the title-memory directory): when both
         // stages of a graphics pipeline declare one, share a single root
@@ -1089,11 +1086,6 @@ impl HostPipeline {
                         // before `ExecuteCommandLists` and read-only on the
                         // GPU, unlocking scalar/uniform constant-cache loads
                         // on NVIDIA Ampere.
-                        let range_flags = if uav {
-                            D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE
-                        } else {
-                            D3D12_DESCRIPTOR_RANGE_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE
-                        };
                         ranges.push(Box::new(D3D12_DESCRIPTOR_RANGE1 {
                             RangeType: if uav {
                                 D3D12_DESCRIPTOR_RANGE_TYPE_UAV
@@ -1146,20 +1138,6 @@ impl HostPipeline {
                         });
                         continue;
                     }
-                    let desc_flags = if kind == D3D12_ROOT_PARAMETER_TYPE_CBV {
-                        D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE
-                    } else if kind == D3D12_ROOT_PARAMETER_TYPE_SRV {
-                        if is_shared_sys_srv(slot) {
-                            // CPU-written asynchronously while GPU executes.
-                            D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE
-                        } else if scl_shader::emit::sites::is_rtas_slot(slot) || !any_stage_stores {
-                            D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE
-                        } else {
-                            D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE
-                        }
-                    } else {
-                        D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE
-                    };
                     out.push((slot, params.len() as u32));
                     params.push(D3D12_ROOT_PARAMETER1 {
                         ParameterType: kind,
@@ -1176,7 +1154,7 @@ impl HostPipeline {
                     });
                 }
             }
-            places.extend(super::samplers::places(&host.device, &t.static_samplers));
+            places.extend(super::samplers::places(&t.static_samplers));
             for (n, s) in t.static_samplers.iter().enumerate() {
                 samplers.push(D3D12_STATIC_SAMPLER_DESC {
                     Filter: D3D12_FILTER(s.filter as i32),

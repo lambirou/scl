@@ -1405,11 +1405,6 @@ pub fn compile_slots(max: usize) -> usize {
     }
 }
 
-/// Before the host device is made (`blobs::prepare_host`).
-pub(crate) fn prepare_host() {
-    blobs::prepare_host();
-}
-
 /// At the end of a run: the pipelines' blobs still queued are written
 /// (`blobs::end`), and the title's creations the lists on disk lack
 /// (`created::save`).

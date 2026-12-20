@@ -280,10 +280,10 @@ pub(crate) fn create(desc: *const u8) -> (Context, u32) {
                 })
         });
     if version.is_some() {
-        backend.header.next = &mut version_desc.header;
         if let Some(ref mut ov) = override_desc {
             version_desc.header.next = &mut ov.header;
         }
+        backend.header.next = &mut version_desc.header;
     } else if let Some(ref mut ov) = override_desc {
         backend.header.next = &mut ov.header;
     }
@@ -346,7 +346,7 @@ pub(crate) fn create(desc: *const u8) -> (Context, u32) {
 /// memory queries passed to the runtime on its context, with no chain (each
 /// is a header, plain values and out pointers into the title's memory).
 /// None: not passed (no runtime context, or another query), for
-/// [`crate::dlss::query`] to answer.
+/// [`crate::upscale::query`] to answer.
 pub(crate) fn query(ctx: &Context, desc: *mut u8) -> Option<u32> {
     let runtime = ctx.runtime.as_ref()?;
     let api = ffx::api()?;
@@ -432,14 +432,14 @@ fn with_dispatch_resources<T, R>(
     result
 }
 
-// Keep FSR's native RCAS for existing profiles and as a fallback if NIS
-// cannot prepare its output. Never sharpen twice or redirect a disabled pass.
+// Keep FSR's native RCAS as a fallback if the layer's sharpening cannot
+// prepare its output. Never sharpen twice or redirect a disabled pass.
 fn fsr_sharpening<T>(
     mode: crate::sharpen::Mode,
     strength: f32,
     prepare: impl FnOnce() -> Option<T>,
 ) -> (f32, Option<T>) {
-    if mode == crate::sharpen::Mode::Nis
+    if mode == crate::sharpen::Mode::Cas
         && strength > 0.0
         && let Some(target) = prepare()
     {
@@ -472,8 +472,8 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
         let result = with_dispatch_resources(
             title.resources.map(|r| r.state),
             |i| match i {
-                OUTPUT => crate::dlss::output_resource(list, named[i]),
-                _ => crate::dlss::input_resource(list, named[i]),
+                OUTPUT => crate::upscale::output_resource(list, named[i]),
+                _ => crate::upscale::input_resource(list, named[i]),
             },
             |i| !named[i].is_null() && crate::resource::host_side(named[i]).is_some(),
             |i, from, to| {
@@ -549,10 +549,10 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
         code = ffx::OK;
         // The frame's depth, motion vectors and camera, for the frame
         // generated at its present.
-        crate::dlssfg::dispatched(
+        crate::framegen::dispatched(
             list,
             title_list,
-            &crate::dlssfg::Dispatched {
+            &crate::framegen::Dispatched {
                 depth: named[1],
                 vectors: named[2],
                 render: title.render,
@@ -581,17 +581,17 @@ mod dispatch_tests {
     use std::cell::RefCell;
 
     #[test]
-    fn fsr_sharpening_redirects_only_ready_nis_and_never_double_sharpens() {
+    fn fsr_sharpening_redirects_only_a_ready_pass_and_never_double_sharpens() {
         use crate::sharpen::Mode;
         for mode in [Mode::Rcas, Mode::Cas] {
-            assert_eq!(fsr_sharpening(mode, 0.5, || panic!()), (0.5, None::<()>));
+            assert_eq!(fsr_sharpening(mode, 0.0, || panic!()), (0.0, None::<()>));
+            assert_eq!(fsr_sharpening(mode, 0.5, || None::<()>), (0.5, None));
         }
         assert_eq!(
-            fsr_sharpening(Mode::Nis, 0.0, || panic!()),
-            (0.0, None::<()>)
+            fsr_sharpening(Mode::Rcas, 0.5, || panic!()),
+            (0.5, None::<()>)
         );
-        assert_eq!(fsr_sharpening(Mode::Nis, 0.5, || None::<()>), (0.5, None));
-        assert_eq!(fsr_sharpening(Mode::Nis, 0.5, || Some(())), (0.0, Some(())));
+        assert_eq!(fsr_sharpening(Mode::Cas, 0.5, || Some(())), (0.0, Some(())));
     }
 
     #[test]

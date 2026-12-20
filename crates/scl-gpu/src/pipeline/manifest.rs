@@ -13,13 +13,11 @@
 //! executable (translator, root signatures, the host's description of the
 //! state), the translation's settings ([`translation_settings`]), the
 //! screen effects left out (`crate::shader_cache::postfx_asked`), the
-//! shader replacements, the static samplers' places (`super::samplers`), the
-//! host's D3D12 runtime and the environment's switches. The file holds a hash
-//! of all of them ([`Parts`]); a file of another identity is not read, and the
-//! next save writes it anew. A name with this run's own sampler places is never
-//! kept ([`note`]). A pipeline passed over by the manifest still has its blob
-//! checked on disk (`super::blobs::on_disk`), so a missing or deleted blob is
-//! made as before.
+//! shader replacements, the host's D3D12 runtime and the environment's
+//! switches. The file holds a hash of all of them ([`Parts`]); a file of
+//! another identity is not read, and the next save writes it anew. A pipeline
+//! passed over by the manifest still has its blob checked on disk
+//! (`super::blobs::on_disk`), so a missing or deleted blob is made as before.
 //!
 //! The file, `warm-manifest-v1.bin` beside the blobs: [`MAGIC`], the
 //! identity (32 bytes), then records of 32 bytes: the title pipeline's key
@@ -72,7 +70,6 @@ const RUNTIME_ONLY: &[&str] = &[
     "SCL_PIPELINE_BANNER",
     "SCL_IN_WORLD_PIPELINE_WORKERS",
     "SCL_HITCH_MS",
-    "SCL_RR_PREWARM_SR",
     "SCL_PRELOAD",
     "SCL_KEEP_GRAPHICS_PIPELINES",
     "SCL_KEEP_DRAWN_PIPELINES",
@@ -99,12 +96,9 @@ const RUNTIME_ONLY: &[&str] = &[
     "SCL_HIDE_PIPELINE_BANNER",
     "SCL_GAME_LANGUAGE",
     "SCL_WEATHER_FIX",
-    "SCL_VSYNC",
     "SCL_NO_TEARING",
     "SCL_PERF_OVERLAY",
     "SCL_OVERLAY_THEME",
-    "SCL_DLSS_PRESET",
-    "SCL_XESS_FG",
     // Input and prompts. Keep these exact so an unrelated new switch
     // still participates in the identity by default.
     "SCL_MOUSE_RAW_THREAD",
@@ -129,13 +123,12 @@ const RUNTIME_ONLY: &[&str] = &[
     "SCL_SHED_DXIL",
     "SCL_COMPACT_TEXTURES",
     "SCL_GPU_DETILE",
-    "SCL_DLSS_KEEP_SR",
     "SCL_MMCSS_RELAY",
     "SCL_ALIAS_TILED",
     "SCL_LATEWARP_PATH",
 ];
 /// Nor do those with these prefixes.
-const RUNTIME_ONLY_PREFIXES: [&str; 3] = ["SCL_PRELOAD_", "SCL_LOG_", "SCL_FRAME_WARP"];
+const RUNTIME_ONLY_PREFIXES: [&str; 2] = ["SCL_PRELOAD_", "SCL_LOG_"];
 
 /// `SCL_WARM_MANIFEST`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -303,24 +296,16 @@ pub(crate) fn expected(key: &str) -> Option<String> {
 
 /// The title pipeline with `key` was made, loaded or passed over under the
 /// blob's name `name` (`blobs::take_last_name`). A key or name that is not
-/// 32 lower-case hex digits is not kept. A name that holds this run's own
-/// static sampler places (`run_own`, `super::samplers::take_run_own`) is not
-/// kept either, and drops the key's entry: a later run never reads that blob,
-/// and would pass the pipeline over for an older one of another name.
-pub(crate) fn note(key: &str, name: Option<String>, run_own: bool) {
+/// 32 lower-case hex digits is not kept.
+pub(crate) fn note(key: &str, name: Option<String>) {
     let Some(loaded) = MANIFEST.get() else { return };
     let mut state = state(loaded);
-    if described_into(&mut state.entries, key, name.as_deref(), run_own) {
+    if name
+        .as_deref()
+        .is_some_and(|name| note_into(&mut state.entries, key, name))
+    {
         state.dirty = true;
     }
-}
-
-/// [`note`] in `entries`; whether that changed them.
-fn described_into(entries: &mut Entries, key: &str, name: Option<&str>, run_own: bool) -> bool {
-    if run_own {
-        return hex16(key).is_some_and(|key| entries.remove(&key).is_some());
-    }
-    name.is_some_and(|name| note_into(entries, key, name))
 }
 
 /// Puts `key`'s `name` in `entries`; whether that changed them.
@@ -473,7 +458,7 @@ fn to_hex(bytes: &[u8; 16]) -> String {
 /// What a blob's name follows from, beyond the title pipeline's key.
 #[derive(Clone)]
 struct Parts {
-    /// The blobs' folder (adapter, driver and PIX mode, or vkd3d-proton's host).
+    /// The blobs' folder (adapter, driver and PIX mode).
     dir: Vec<u8>,
     /// The executable's hash: the translator, the host's description of a
     /// pipeline and every other compiled part.
@@ -488,12 +473,9 @@ struct Parts {
     diagnostics: bool,
     /// The shader replacements (`crate::shader_replace::identity`).
     replacements: [u8; 32],
-    /// What the static samplers' places in a name are this run
-    /// (`super::samplers::identity`): the list's, none, or this run's own.
-    samplers: &'static [u8],
     /// The loaded D3D12 runtime's modules: path and bytes.
     modules: [Vec<u8>; 2],
-    /// The `SCL_` and `VKD3D_` variables that may change a description.
+    /// The `SCL_` variables that may change a description.
     env: Vec<(Vec<u8>, Vec<u8>)>,
 }
 
@@ -520,7 +502,6 @@ impl Parts {
         );
         part(&[u8::from(self.diagnostics)]);
         part(&self.replacements);
-        part(self.samplers);
         for module in &self.modules {
             part(module);
         }
@@ -552,8 +533,6 @@ fn identity_now(dir: &Path) -> Option<[u8; IDENTITY]> {
         postfx: crate::shader_cache::postfx_asked(),
         diagnostics: cfg!(feature = "diagnostics"),
         replacements: crate::shader_replace::identity(),
-        // After the host is made: its device primes the samplers.
-        samplers: super::samplers::identity(),
         modules: [module("d3d12.dll"), module("D3D12Core.dll")],
         env: blob_env(std::env::vars_os()),
     };
@@ -562,10 +541,6 @@ fn identity_now(dir: &Path) -> Option<[u8; IDENTITY]> {
 
 /// The settings a translation runs with, matching `crate::shader_cache::build`.
 fn translation_settings() -> [u8; 32] {
-    translation_settings_for(scl_shader::emit::host_float_bits())
-}
-
-fn translation_settings_for(float_bits: u32) -> [u8; 32] {
     let mut hash = blake3::Hasher::new();
     hash.update(&scl_shader::emit::loop_limit().to_le_bytes());
     crate::descriptor::host::probe_view_limit();
@@ -573,8 +548,6 @@ fn translation_settings_for(float_bits: u32) -> [u8; 32] {
     hash.update(&scl_shader::emit::view_title_limit().to_le_bytes());
     hash.update(&[u8::from(scl_shader::emit::host_uses_wave32())]);
     hash.update(&scl_shader::emit::host_max_wave().to_le_bytes());
-    hash.update(&float_bits.to_le_bytes());
-    hash.update(&[u8::from(scl_shader::emit::host_nvidia())]);
     hash.update(&scl_shader::emit::shader_opt().to_le_bytes());
     hash.update(&(scl_shader::SWITCHES.len() as u64).to_le_bytes());
     for name in scl_shader::SWITCHES {
@@ -654,7 +627,7 @@ fn module_bytes(path: &Path) -> std::io::Result<[u8; 32]> {
 /// Whether the variable `key` may change what a pipeline is described as.
 fn affects_blobs(key: &OsStr) -> bool {
     let key = key.to_string_lossy().to_ascii_uppercase();
-    (key.starts_with("SCL_") || key.starts_with("VKD3D_"))
+    key.starts_with("SCL_")
         && !RUNTIME_ONLY.contains(&key.as_str())
         && !RUNTIME_ONLY_PREFIXES
             .iter()
@@ -688,7 +661,6 @@ mod tests {
             postfx: Strips::default(),
             diagnostics: false,
             replacements: [3; 32],
-            samplers: b"title places",
             modules: [
                 b"d3d12.dll: C:/w/d3d12.dll".to_vec(),
                 b"D3D12Core.dll: not loaded".to_vec(),
@@ -698,19 +670,9 @@ mod tests {
     }
 
     #[test]
-    fn a_host_float_mode_changes_the_translation_identity() {
-        assert_ne!(translation_settings_for(0), translation_settings_for(1));
-        assert_ne!(translation_settings_for(1), translation_settings_for(0b111));
-        assert_eq!(
-            translation_settings_for(0b101),
-            translation_settings_for(0b101)
-        );
-    }
-
-    #[test]
     fn every_part_changes_the_identity() {
         type Flip = fn(&mut Parts);
-        let flips: [(&str, Flip); 16] = [
+        let flips: [(&str, Flip); 14] = [
             ("dir", |p| p.dir.push(b'2')),
             ("exe", |p| p.exe[31] ^= 1),
             ("translation settings", |p| p.translation[0] ^= 1),
@@ -720,15 +682,13 @@ mod tests {
             ("heat haze left out", |p| p.postfx.heat_haze = true),
             ("diagnostics", |p| p.diagnostics = true),
             ("replacements", |p| p.replacements[5] ^= 1),
-            ("samplers refused", |p| p.samplers = b"this run's places"),
-            ("samplers unordered", |p| p.samplers = b"unordered"),
             ("d3d12", |p| p.modules[0].push(b'!')),
             ("d3d12core", |p| {
                 p.modules[1] = b"D3D12Core.dll: C:/w/D3D12Core.dll".to_vec()
             }),
             ("env value", |p| p.env[0].1 = b"2".to_vec()),
             ("env added", |p| {
-                p.env.push((b"VKD3D_CONFIG".to_vec(), b"fault".to_vec()))
+                p.env.push((b"SCL_LOOP_EXIT".to_vec(), b"1".to_vec()))
             }),
             ("env split", |p| p.env[0] = (b"SCL_X1".to_vec(), Vec::new())),
         ];
@@ -774,13 +734,11 @@ mod tests {
             "SCL_HIDE_PIPELINE_BANNER",
             "SCL_GAME_LANGUAGE",
             "SCL_WEATHER_FIX",
-            "SCL_VSYNC",
             "SCL_NO_TEARING",
             "scl_log",
             "PATH",
             "SclX",
             "SCL_SHADER_REPLACE",
-            "VKD3D_CONFIG",
             "SCL_PRELOADX",
             "Scl_Pipeline_Blobs",
         ];
@@ -795,8 +753,7 @@ mod tests {
             [
                 &b"SCL_PRELOADX"[..],
                 b"SCL_SHADER_REPLACE",
-                b"Scl_Pipeline_Blobs",
-                b"VKD3D_CONFIG"
+                b"Scl_Pipeline_Blobs"
             ]
         );
     }
@@ -816,8 +773,6 @@ mod tests {
             "SCL_NO_TEARING",
             "SCL_PERF_OVERLAY",
             "SCL_OVERLAY_THEME",
-            "SCL_DLSS_PRESET",
-            "SCL_XESS_FG",
             "Scl_Input_Script",
             "SCL_PROMPTS",
             "SCL_MNK_BINDINGS",
@@ -841,10 +796,9 @@ mod tests {
             "SCL_DS_UNKNOWN",
             "SCL_MIP_BIAS",
             "SCL_SHADER_REPLACE",
-            "SCL_DLSS_INT8",
-            "SCL_MFG_UNLOCKER",
+            "SCL_DEFER_DISCARDS",
+            "SCL_LOOP_EXIT",
             "SCL_RT",
-            "VKD3D_CONFIG",
         ] {
             assert!(with(key).is_none(), "{key} must stay in the identity");
         }
@@ -950,19 +904,6 @@ mod tests {
             assert!(!note_into(&mut entries, key, bad));
         }
         assert_eq!(entries.len(), 1);
-    }
-
-    #[test]
-    fn a_name_of_this_runs_own_is_never_kept_and_drops_the_entry() {
-        let key = "0123456789abcdef0123456789abcdef";
-        let name = "fedcba9876543210fedcba9876543210";
-        let later = "00112233445566778899aabbccddeeff";
-        let mut entries = Entries::new();
-        assert!(!described_into(&mut entries, key, Some(name), true));
-        assert!(described_into(&mut entries, key, Some(name), false));
-        assert!(!described_into(&mut entries, key, None, false));
-        assert!(described_into(&mut entries, key, Some(later), true));
-        assert!(entries.is_empty());
     }
 
     #[test]

@@ -816,7 +816,6 @@ fn sweep() {
         return;
     }
     crate::pipeline::save_lists_soon();
-    crate::drivercache::start();
     crate::shadow::let_go_idle();
     let finished = finished();
     crate::shadow::trim_uploads(finished, now);
@@ -931,8 +930,7 @@ pub(crate) fn note_texture(what: &'static str, texture: &ID3D12Resource) {
 
 /// What a noted host object was, logged when the host destroys the object:
 /// kept as private data of the object, which the host releases when it
-/// destroys it, after it gave back the object's memory (vkd3d-proton
-/// `d3d12_resource_destroy`, as D3D12 does). A minimal COM object: its first
+/// destroys it, after it gave back the object's memory, as D3D12 does. A minimal COM object: its first
 /// field is the table of `IUnknown`'s three methods.
 #[repr(C)]
 struct Gone {
@@ -1901,9 +1899,8 @@ pub(crate) fn private_bytes() -> u64 {
 /// private working set in the longer form of the counters
 /// (`PROCESS_MEMORY_COUNTERS_EX2`, Windows 10 22H2 on); a system that
 /// fills only the short form leaves the field 0, or refuses the longer
-/// one, and the private bytes stand in: an older Windows, and Wine, whose
-/// private bytes are the anonymous memory resident or swapped out, so the
-/// same thing already.
+/// one, and the private bytes stand in: an older Windows, where the private
+/// bytes are the closest count available.
 pub(crate) fn private_resident() -> u64 {
     use windows_sys::Win32::System::ProcessStatus::{
         K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
@@ -2046,19 +2043,14 @@ pub(crate) fn disable_thread_power_throttling() {
 }
 
 /// Per-frame microsecond breakdown slots for hitch diagnostics (`SCL_HITCH_MS`).
-pub(crate) const HITCH_PRESENT: usize = 0;
-pub(crate) const HITCH_DLSSFG: usize = 1;
-pub(crate) const HITCH_PREP: usize = 2;
-pub(crate) const HITCH_PRE_PREP: usize = 3;
-pub(crate) const HITCH_GPU_WAIT: usize = 4;
-pub(crate) const HITCH_THIN_WAIT: usize = 5;
-pub(crate) const HITCH_REFLEX: usize = 6;
-pub(crate) const HITCH_FRAME_WAIT: usize = 7;
-pub(crate) const HITCH_HEAPFEED: usize = 8;
-pub(crate) const HITCH_PSO_WAIT: usize = 9;
-static HITCH_US: [std::sync::atomic::AtomicU64; 10] =
-    [const { std::sync::atomic::AtomicU64::new(0) }; 10];
-static HITCH_DRAWN_PREV: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(crate) const HITCH_PREP: usize = 0;
+pub(crate) const HITCH_PRE_PREP: usize = 1;
+pub(crate) const HITCH_GPU_WAIT: usize = 2;
+pub(crate) const HITCH_THIN_WAIT: usize = 3;
+pub(crate) const HITCH_FRAME_WAIT: usize = 4;
+pub(crate) const HITCH_HEAPFEED: usize = 5;
+static HITCH_US: [std::sync::atomic::AtomicU64; 6] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 6];
 
 #[inline]
 pub(crate) fn note_hitch_us(slot: usize, us: u64) {
@@ -2089,11 +2081,9 @@ pub(crate) fn frame_thread() {
 /// the command, on a D3D12 that has the layer).
 pub(crate) fn fail(what: std::fmt::Arguments) -> ! {
     let mut text = what.to_string();
-    let mut removed = false;
     if let Some(host) = host() {
         // SAFETY: a plain query.
         if let Err(e) = unsafe { host.device.GetDeviceRemovedReason() } {
-            removed = true;
             text.push_str(&format!("; device removed: {e}"));
             // A copy/upload/view thread can discover the removal before a
             // submitting thread does. Collect DRED here too, or that first
@@ -2112,30 +2102,12 @@ pub(crate) fn fail(what: std::fmt::Arguments) -> ! {
         match host.log_messages() {
             Some(first) => text.push_str(&format!("; debug layer: {first}")),
             None if host.messages.is_none() => text.push_str(
-                "; no debug layer messages (SCL_D3D12_DEBUG=1, where the D3D12 has the layer; \
-                 vkd3d-proton has none, and reports a fault in its own log with VKD3D_CONFIG=fault and \
-                 VKD3D_DEBUG=err)",
+                "; no debug layer messages (SCL_D3D12_DEBUG=1, where the D3D12 has the layer)",
             ),
             None => {}
         }
     }
     tracing::error!("{text}");
-    // The card driver's dump of the fault, if Aftermath is on: written by
-    // a thread of the driver's, which the end of the process would cut off.
-    #[cfg(feature = "aftermath")]
-    if removed {
-        crate::aftermath::wait_dump();
-    }
-    // vkd3d-proton marks the device removed before it writes its fault
-    // report (up to 5 s to see the loss, 1 s for the driver's report: its
-    // `device.c`, `d3d12_device_report_fault`); ending the process at once
-    // would cut the report off.
-    if removed && let Some(config) = vkd3d_reports_faults() {
-        tracing::error!(
-            "device removal: the process ends in 6 s, after vkd3d-proton's fault report (VKD3D_CONFIG={config})"
-        );
-        std::thread::sleep(std::time::Duration::from_secs(6));
-    }
     match ON_FAILURE.get() {
         Some(report) => report(&text),
         None => std::process::abort(),
@@ -2170,23 +2142,6 @@ fn failure_text_detects_existing_dred_report() {
     ));
 }
 
-/// `VKD3D_CONFIG`, if it asks vkd3d-proton for its fault report or its
-/// breadcrumbs (`fault`, `breadcrumbs`, `breadcrumbs_sync`,
-/// `breadcrumbs_trace`: whole names between commas or semicolons, as it
-/// reads them).
-fn vkd3d_reports_faults() -> Option<String> {
-    let config = std::env::var("VKD3D_CONFIG").ok()?;
-    config
-        .split([',', ';'])
-        .any(|o| {
-            o == "fault"
-                || o == "breadcrumbs"
-                || o == "breadcrumbs_sync"
-                || o == "breadcrumbs_trace"
-        })
-        .then_some(config)
-}
-
 static HOST: OnceLock<Option<Host>> = OnceLock::new();
 
 /// The host GPU, created on first use; `None` without one (a run then
@@ -2203,16 +2158,8 @@ pub(crate) fn host() -> Option<&'static Host> {
 }
 
 fn create() -> windows::core::Result<Host> {
-    // Before the device: vkd3d-proton reads its options when it is made.
-    crate::pipeline::prepare_host();
-    // And PIX's capture libraries hook its making.
+    // PIX's capture libraries hook the device's making.
     crate::pix::load();
-    // And NVIDIA's Aftermath takes no device made before it was enabled.
-    #[cfg(feature = "aftermath")]
-    crate::aftermath::enable();
-    // And NVIDIA's driver applies this program's profile to the process,
-    // which has the shader heap setting from here on.
-    crate::nvprofile::apply();
     // SAFETY: plain D3D12 object creation with valid descriptions.
     unsafe {
         // The debug layer under its switch, in every build: a fault that
@@ -2257,8 +2204,6 @@ fn create() -> windows::core::Result<Host> {
         }
         // The high-performance adapter with enhanced barriers (#852).
         let device = create_host_device()?;
-        #[cfg(feature = "aftermath")]
-        crate::aftermath::initialize(&device);
         // The runtime's background work (the driver compiling shaders again
         // on the "D3D Background Thread"s, for minutes after pipelines were
         // made or loaded) is left as it is: while those threads ran, the
@@ -2325,61 +2270,39 @@ fn create() -> windows::core::Result<Host> {
             .and_then(|factory| factory.EnumAdapterByLuid::<IDXGIAdapter3>(device.GetAdapterLuid()))
             .ok();
         crate::vramtrace::set_adapter(adapter.as_ref());
-        // AMD (VendorId 0x1002): the AMD-only translation workarounds (BVH builder
-        // atomic UAV fences, `scl_shader::emit::bvh_fences_enabled`); NVIDIA unaffected.
-        let ids = adapter
-            .as_ref()
-            .and_then(|a| a.GetDesc1().ok())
-            .map(|d| (d.VendorId, d.DeviceId));
-        let is_amd = ids.is_some_and(|(vendor, _)| vendor == 0x1002);
-        scl_shader::emit::set_host_amd(is_amd);
-        // Under Wine (Proton, vkd3d-proton on RADV) an AMD card's lists of `SCL_NO_LIVE_QUADS`
-        // (the default one and the learned one) work around Windows' driver compiler, which is
-        // not there; their form shows coloured spots on lights and glass (issue 632; upstream
-        // SCL/scl issue 1087 took them off under Wine too). Unset there means off, before
-        // the first translation reads it. Set here, not in scl-shader, so that the shader cache
-        // keys of Windows stay as they were.
-        if is_amd && on_wine() && crate::envshim::var_os("SCL_NO_LIVE_QUADS").is_none() {
-            // (Inside this function's unsafe block: set once while the host device is made, before
-            // any translation reads it, as `pipeline::blobs` sets VKD3D_CONFIG.)
-            std::env::set_var("SCL_NO_LIVE_QUADS", "0");
-            tracing::info!(
-                "Wine: the AMD lists of SCL_NO_LIVE_QUADS are off (set SCL_NO_LIVE_QUADS to take them)"
-            );
+        // SCL supports only AMD Radeon RDNA 2 or newer cards on Windows.
+        let desc = adapter.as_ref().and_then(|a| a.GetDesc1().ok());
+        let ids = desc.as_ref().map(|d| (d.VendorId, d.DeviceId));
+        let (vendor, device_id) = ids.ok_or_else(|| {
+            windows::core::Error::new(
+                DXGI_ERROR_UNSUPPORTED,
+                "the host adapter cannot be identified: an AMD Radeon RDNA 2 or newer card is required",
+            )
+        })?;
+        if vendor != 0x1002 {
+            return Err(windows::core::Error::new(
+                DXGI_ERROR_UNSUPPORTED,
+                &format!(
+                    "unsupported GPU (vendor {vendor:#06x}): SCL supports only AMD Radeon RDNA 2 or newer cards on Windows"
+                ),
+            ));
         }
-        // Intel (VendorId 0x8086): Intel Arc's shader compiler (igc-default64.dll) crashes
-        // on pixel programs whose killed lanes go on with their quad. `no_live_quads = all`
-        // avoids those crashes (issue 619, 346, 433). Default to all when not set, so Intel
-        // Arc users do not have to discover it. Set here, like the Wine workaround above,
-        // before the first translation reads it. SCL_NO_LIVE_QUADS=0 turns it off.
-        let is_intel = ids.is_some_and(|(vendor, _)| vendor == 0x8086);
-        if is_intel && crate::envshim::var_os("SCL_NO_LIVE_QUADS").is_none() {
-            std::env::set_var("SCL_NO_LIVE_QUADS", "all");
-            tracing::info!(
-                card = %ids.map(|(v, d)| format!("{v:04x}:{d:04x}")).unwrap_or_default(),
-                "Intel GPU: SCL_NO_LIVE_QUADS defaulted to all (set SCL_NO_LIVE_QUADS=0 to turn it off)"
-            );
+        // The RX 6000 workarounds and the supported generations come from the card's PCI
+        // device id (`crate::amdgen`). An AMD id outside the table is refused; byte offset
+        // views (`D3D12_OPTIONS22.CreateByteOffsetViewsSupported`, see `crate::byteviews`)
+        // only report whether an RDNA 3/4 driver is too old (#80).
+        let generation = crate::amdgen::generation(device_id);
+        let byte_offset_views = amd_byte_offset_views(&device);
+        if !crate::amdgen::supported(generation) {
+            return Err(windows::core::Error::new(
+                DXGI_ERROR_UNSUPPORTED,
+                &format!(
+                    "unsupported AMD GPU (device {device_id:#06x}): SCL supports only known AMD Radeon RDNA 2 or newer cards on Windows"
+                ),
+            ));
         }
-        // The RX 6000 workarounds (AMD RDNA 2 under Windows): by the card's generation, its PCI
-        // device id (`crate::amdgen`), where the table knows it; else by what the driver lacks:
-        // byte offset views (`D3D12_OPTIONS22.CreateByteOffsetViewsSupported`, see
-        // `crate::byteviews`). An RX 9000 card with an old driver lacks them too (#80).
-        let generation = ids
-            .filter(|_| is_amd)
-            .and_then(|(_, device)| crate::amdgen::generation(device));
-        let byte_offset_views = {
-            let mut options = [0i32; 4];
-            device
-                .CheckFeatureSupport(
-                    D3D12_FEATURE(65),
-                    options.as_mut_ptr().cast(),
-                    size_of_val(&options) as u32,
-                )
-                .is_ok()
-                && options[1] != 0
-        };
-        let rdna2 = is_amd && crate::amdgen::rdna2_workarounds(generation, byte_offset_views);
-        let rdna4 = is_amd && matches!(generation, Some(crate::amdgen::AmdGen::Rdna4));
+        let rdna2 = crate::amdgen::rdna2_workarounds(generation);
+        let rdna4 = matches!(generation, Some(crate::amdgen::AmdGen::Rdna4));
         scl_shader::emit::set_host_rdna2(rdna2);
         scl_shader::emit::set_host_rdna4(rdna4);
         // The breakable-glass prepass is made on RX 6000 and RX 7000 cards (`pipeline::make`).
@@ -2387,7 +2310,7 @@ fn create() -> windows::core::Result<Host> {
             generation,
             Some(crate::amdgen::AmdGen::Rdna2 | crate::amdgen::AmdGen::Rdna3)
         ));
-        let native_half = is_amd && crate::half_probe::matches(&device, &queue).unwrap_or(false);
+        let native_half = crate::half_probe::matches(&device, &queue).unwrap_or(false);
         let native16_ops = {
             let mut opts4 = D3D12_FEATURE_DATA_D3D12_OPTIONS4::default();
             device
@@ -2399,11 +2322,10 @@ fn create() -> windows::core::Result<Host> {
                 .is_ok()
                 && opts4.Native16BitShaderOpsSupported.as_bool()
         };
-        let native_half_ops = is_amd && native16_ops;
+        let native_half_ops = native16_ops;
         scl_shader::emit::half_convert::set_native(native_half);
         scl_shader::emit::half_convert::set_native_ops(native_half_ops);
-        let native_min_max =
-            is_amd && crate::half_probe::min_max_matches(&device, &queue).unwrap_or(false);
+        let native_min_max = crate::half_probe::min_max_matches(&device, &queue).unwrap_or(false);
         scl_shader::emit::half_convert::set_native_min_max(native_min_max);
         tracing::info!(
             native_half,
@@ -2413,33 +2335,31 @@ fn create() -> windows::core::Result<Host> {
             "host shader probes: half-float conversion, native 16-bit ALU, raw FMin/FMax"
         );
 
-        if is_amd {
-            let driver = adapter
-                .as_ref()
-                .and_then(|a| a.CheckInterfaceSupport(&IDXGIDevice::IID).ok())
-                .map(crate::amdgen::driver_version)
-                .unwrap_or_else(|| "unknown".to_owned());
-            tracing::info!(
-                card = %ids.map(|(v, d)| format!("{v:04x}:{d:04x}")).unwrap_or_default(),
-                generation = generation.map_or("not in the table: by the driver", crate::amdgen::AmdGen::name),
+        let driver = adapter
+            .as_ref()
+            .and_then(|a| a.CheckInterfaceSupport(&IDXGIDevice::IID).ok())
+            .map(crate::amdgen::driver_version)
+            .unwrap_or_else(|| "unknown".to_owned());
+        tracing::info!(
+            card = %ids.map(|(v, d)| format!("{v:04x}:{d:04x}")).unwrap_or_default(),
+            generation = generation.map_or("unknown", crate::amdgen::AmdGen::name),
+            driver = %driver,
+            byte_offset_views,
+            bvh_fences = scl_shader::emit::bvh_fences_enabled(),
+            rdna2,
+            heap_first_lane = scl_shader::emit::heap_first_lane(),
+            heap_nonuniform = ?scl_shader::emit::heap_nonuniform_programs()
+                .iter()
+                .map(|h| format!("{h:016x}"))
+                .collect::<Vec<_>>(),
+            "host device: AMD Radeon RDNA 2 or newer detected; pixel heap indices read as one value for the wave (SCL_HEAP_FIRST_LANE); RX 6000 workarounds: SCL_HEAP_NONUNIFORM"
+        );
+        if crate::amdgen::driver_too_old(generation, byte_offset_views) {
+            tracing::warn!(
                 driver = %driver,
-                byte_offset_views,
-                bvh_fences = scl_shader::emit::bvh_fences_enabled(),
-                rdna2,
-                heap_first_lane = scl_shader::emit::heap_first_lane(),
-                heap_nonuniform = ?scl_shader::emit::heap_nonuniform_programs()
-                    .iter()
-                    .map(|h| format!("{h:016x}"))
-                    .collect::<Vec<_>>(),
-                "host device: AMD GPU detected (AMD workarounds active; NVIDIA unaffected); pixel heap indices read as one value for the wave on Windows AMD (SCL_HEAP_FIRST_LANE); RX 6000 workarounds (rdna2: an RDNA 2 card by its device id, a card the table does not know by no byte offset views): SCL_HEAP_NONUNIFORM"
+                generation = generation.map_or("", crate::amdgen::AmdGen::name),
+                "host device: the AMD driver is older than those SCL is tested with (it offers no byte offset views on this card; Adrenalin 26.11 does): update it (AMD Software: Adrenalin Edition). The RX 6000 workarounds stay off on this card"
             );
-            if crate::amdgen::driver_too_old(generation, byte_offset_views) {
-                tracing::warn!(
-                    driver = %driver,
-                    generation = generation.map_or("", crate::amdgen::AmdGen::name),
-                    "host device: the AMD driver is older than those SCL is tested with (it offers no byte offset views on this card; Adrenalin 26.11 does): update it (AMD Software: Adrenalin Edition). The RX 6000 workarounds stay off on this card"
-                );
-            }
         }
         if let Some(programs) = scl_shader::emit::no_live_quads_key() {
             tracing::info!(
@@ -2452,20 +2372,7 @@ fn create() -> windows::core::Result<Host> {
                 "shader translation: a pixel program's discard exits are made one exit (SCL_DEFER_DISCARDS)"
             );
         }
-        let nvidia = adapter
-            .as_ref()
-            .and_then(|a| a.GetDesc1().ok())
-            .is_some_and(|d| d.VendorId == 0x10de);
-        scl_shader::emit::set_host_nvidia(nvidia);
-        if nvidia && scl_shader::emit::host_float_bits() != 0 {
-            tracing::info!(
-                bits = scl_shader::emit::host_float_bits(),
-                "NVIDIA float forms enabled (SCL_HOST_FLOAT: FMax/FMin, med3 clamp, legacy_mul)"
-            );
-        }
         tracing::info!("host device: D3D12 device made");
-        // Before anything else has a static sampler (upstream #1858 + #3431).
-        crate::pipeline::samplers::prime(&device);
         Ok(Host {
             device,
             queues: [queue, compute],
@@ -2516,6 +2423,10 @@ unsafe fn create_host_device() -> windows::core::Result<ID3D12Device> {
             {
                 continue;
             }
+            // Only AMD Radeon adapters are supported: skip NVIDIA, Intel and basic render drivers.
+            if desc.as_ref().is_some_and(|d| d.VendorId != 0x1002) {
+                continue;
+            }
             let name = desc
                 .as_ref()
                 .map(|d| {
@@ -2534,52 +2445,69 @@ unsafe fn create_host_device() -> windows::core::Result<ID3D12Device> {
                 unsafe { D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut candidate) }
                     .and_then(|()| candidate.ok_or_else(windows::core::Error::empty));
             match created {
-                Ok(dev) => match enhanced_barriers(&dev) {
-                    Ok(()) => {
-                        // The driver's version (the user-mode driver's, as DXGI reports it): asked
-                        // for in most reports, now in the log at once.
-                        // SAFETY: a plain query on a live adapter.
-                        let driver = unsafe {
-                            adapter.CheckInterfaceSupport(
-                                &windows::Win32::Graphics::Dxgi::IDXGIDevice::IID,
-                            )
-                        }
-                        .map_or_else(
-                            |_| "?".to_owned(),
-                            |v| {
-                                let v = v as u64;
-                                format!(
-                                    "{}.{}.{}.{}",
-                                    v >> 48,
-                                    (v >> 32) & 0xffff,
-                                    (v >> 16) & 0xffff,
-                                    v & 0xffff
-                                )
-                            },
-                        );
+                Ok(dev) => {
+                    let generation = desc
+                        .as_ref()
+                        .and_then(|d| crate::amdgen::generation(d.DeviceId));
+                    if !crate::amdgen::supported(generation) {
                         tracing::info!(
                             adapter = %name,
                             vendor = format_args!("{vendor:#06x}"),
-                            vram_mb,
-                            driver = %driver,
-                            "host device: selected high-performance adapter"
+                            "host device: skipping adapter (not an AMD Radeon RDNA 2 or newer card)"
                         );
-                        scl_core::crashctx::note_event(&format!(
-                            "card {name}, driver {driver}, {vram_mb} MB"
+                        last_err = Some(windows::core::Error::new(
+                            DXGI_ERROR_UNSUPPORTED,
+                            "unsupported AMD GPU: SCL supports only known AMD Radeon RDNA 2 or newer cards on Windows",
                         ));
-                        return Ok(dev);
+                        continue;
                     }
-                    Err(e) => {
-                        tracing::info!(
-                            adapter = %name,
-                            vendor = format_args!("{vendor:#06x}"),
-                            vram_mb,
-                            error = %e,
-                            "host device: skipping adapter without enhanced barriers"
-                        );
-                        last_err = Some(e);
+                    match enhanced_barriers(&dev) {
+                        Ok(()) => {
+                            // The driver's version (the user-mode driver's, as DXGI reports it): asked
+                            // for in most reports, now in the log at once.
+                            // SAFETY: a plain query on a live adapter.
+                            let driver = unsafe {
+                                adapter.CheckInterfaceSupport(
+                                    &windows::Win32::Graphics::Dxgi::IDXGIDevice::IID,
+                                )
+                            }
+                            .map_or_else(
+                                |_| "?".to_owned(),
+                                |v| {
+                                    let v = v as u64;
+                                    format!(
+                                        "{}.{}.{}.{}",
+                                        v >> 48,
+                                        (v >> 32) & 0xffff,
+                                        (v >> 16) & 0xffff,
+                                        v & 0xffff
+                                    )
+                                },
+                            );
+                            tracing::info!(
+                                adapter = %name,
+                                vendor = format_args!("{vendor:#06x}"),
+                                vram_mb,
+                                driver = %driver,
+                                "host device: selected high-performance adapter"
+                            );
+                            scl_core::crashctx::note_event(&format!(
+                                "card {name}, driver {driver}, {vram_mb} MB"
+                            ));
+                            return Ok(dev);
+                        }
+                        Err(e) => {
+                            tracing::info!(
+                                adapter = %name,
+                                vendor = format_args!("{vendor:#06x}"),
+                                vram_mb,
+                                error = %e,
+                                "host device: skipping adapter without enhanced barriers"
+                            );
+                            last_err = Some(e);
+                        }
                     }
-                },
+                }
                 Err(e) => {
                     tracing::info!(
                         adapter = %name,
@@ -2593,13 +2521,28 @@ unsafe fn create_host_device() -> windows::core::Result<ID3D12Device> {
             }
         }
     }
-    let mut device: Option<ID3D12Device> = None;
-    unsafe { D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device) }
-        .map_err(|e| last_err.clone().unwrap_or(e))?;
-    let device =
-        device.ok_or_else(|| last_err.clone().unwrap_or_else(windows::core::Error::empty))?;
-    enhanced_barriers(&device).map_err(|e| last_err.unwrap_or(e))?;
-    Ok(device)
+    Err(last_err.unwrap_or_else(|| {
+        windows::core::Error::new(
+            DXGI_ERROR_UNSUPPORTED,
+            "no supported AMD Radeon RDNA 2 or newer adapter with D3D12 enhanced barriers was found",
+        )
+    }))
+}
+
+/// Whether the device reports `D3D12_OPTIONS22.CreateByteOffsetViewsSupported`:
+/// an older RDNA 3/4 driver lacks it (#80).
+fn amd_byte_offset_views(device: &ID3D12Device) -> bool {
+    let mut options = [0i32; 4];
+    // SAFETY: plain feature query into a buffer of the given size.
+    unsafe {
+        device.CheckFeatureSupport(
+            D3D12_FEATURE(65),
+            options.as_mut_ptr().cast(),
+            size_of_val(&options) as u32,
+        )
+    }
+    .is_ok()
+        && options[1] != 0
 }
 
 /// What the host device must have for the layer's barriers: D3D12 enhanced
@@ -3568,25 +3511,11 @@ pub(crate) fn heap_kind(resource: &ID3D12Resource) -> String {
 }
 
 /// Whether host objects are named: with device-removed data on, whose
-/// report names the allocations a page fault hit; with NVIDIA's Aftermath
-/// on (`crate::aftermath`, a build with the `aftermath` feature), whose dump names the resource a faulting
-/// address lay in, alive or destroyed; or with `SCL_NAME_OBJECTS` set
-/// (in every build), for a report taken outside the program: the same dump
-/// through Nsight's crash-dump monitor (under vkd3d-proton the names reach
-/// the driver only with `debug_utils` in `VKD3D_CONFIG`).
-/// `crate::aftermath::wanted`, in a build with the `aftermath` feature.
-fn aftermath_wanted() -> bool {
-    #[cfg(feature = "aftermath")]
-    return crate::aftermath::wanted();
-    #[cfg(not(feature = "aftermath"))]
-    false
-}
-
+/// report names the allocations a page fault hit, or with `SCL_NAME_OBJECTS`
+/// set, for a report taken outside the program.
 pub(crate) fn names_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| {
-        dred_hw_on() || aftermath_wanted() || crate::envshim::var_os("SCL_NAME_OBJECTS").is_some()
-    })
+    *ON.get_or_init(|| dred_hw_on() || crate::envshim::var_os("SCL_NAME_OBJECTS").is_some())
 }
 
 /// Names a host object for such a report ([`names_on`]).
@@ -3684,17 +3613,14 @@ const SPARE_MOST: u64 = 128 << 20;
 /// rectangles, replay tables) is in the card's memory, mapped for the CPU
 /// to write, where the host has such heaps.
 ///
-/// Upload memory is where vkd3d-proton chooses: in the card's memory
-/// through the large BAR, within a budget of a sixteenth of the card, as
-/// long as nothing was ever made in a GPU upload heap; from the first such
-/// buffer on (the walks' page directory, `crate::memory`, or windows with
-/// [`crate::shadow`]'s mapped windows) every upload buffer made is in the
-/// PC's memory ("UPLOAD_HEAP memory will not use ReBar memory because the
-/// game has allocated memory from the GPU_UPLOAD_HEAP in the past",
-/// `libs/vkd3d/memory.c`), and every draw's constants are read over the
-/// bus. A buffer asked for in a GPU upload heap is in the card's memory
-/// whatever was made before. The CPU only writes scratch memory (fills at
-/// submission, tables when recording); nothing reads it back.
+/// Upload memory is in the card's memory through the large BAR, within a
+/// budget of a sixteenth of the card, as long as nothing was ever made in a
+/// GPU upload heap; from the first such buffer on (the walks' page directory,
+/// `crate::memory`, or windows with [`crate::shadow`]'s mapped windows) every
+/// upload buffer made is in the PC's memory, and every draw's constants are
+/// read over the bus. A buffer asked for in a GPU upload heap is in the card's
+/// memory whatever was made before. The CPU only writes scratch memory (fills
+/// at submission, tables when recording); nothing reads it back.
 ///
 /// Scratch chunks made in the card's memory, and their bytes.
 pub(crate) static SCRATCH_ON_CARD: [std::sync::atomic::AtomicU64; 2] =
@@ -3900,7 +3826,7 @@ pub(crate) fn root_param_descriptor(
 }
 
 /// Serializes and creates a root signature from `params` without relying on
-/// HLSL `[RootSignature(...)]`, which Wine's `vkd3d-shader` drops.
+/// HLSL `[RootSignature(...)]`.
 pub(crate) fn root_signature_from_params(
     device: &ID3D12Device,
     params: &[D3D12_ROOT_PARAMETER],
@@ -4194,12 +4120,8 @@ impl HeapScatter {
 /// in several threads from cancelling out in the sum.
 /// Written with structured buffers of dwords, the root signature
 /// [`card_compare_root_signature`]'s, a group's hashes summed by its first
-/// thread from shared memory, no atomics there: the author's
-/// `ByteAddressBuffer`/`Load4` form and embedded root signature are not
-/// taken by Wine's own compiler (vkd3d-shader, `D3DCOMPILER_DLL=`); under Wine
-/// Microsoft's is loaded. Whether Wine's takes the shared memory and
-/// the group barrier is not checked. A compile failure turns copies in the
-/// card's memory off (`make_card_work`).
+/// thread from shared memory, no atomics there. A compile failure turns
+/// copies in the card's memory off (`make_card_work`).
 /// shortcut: the final mixing is not one-to-one, so a change in one thread's
 /// steps changes its hash before that mixing, not certainly after it.
 
@@ -4355,9 +4277,7 @@ pub(crate) fn inflight_gets_slot(k: u32, floor: u32, slots: u32) -> bool {
 /// slot (the landing repeats the test with the plan's `landed`), or
 /// [`INFLIGHT_NONE`].
 /// Written as [`CARD_COMPARE_WIDE`] is (structured buffers of dwords, the root
-/// signature [`card_fetch_root_signature`]'s), not as the author's
-/// `ByteAddressBuffer` form with an embedded root signature, which Wine's
-/// own compiler does not take.
+/// signature [`card_fetch_root_signature`]'s).
 pub(crate) const CARD_FETCH: &str = r#"
 #define SLOT 65552u
 #define NONE 0xffffffffu
@@ -4550,8 +4470,7 @@ struct Deferred {
     /// Host copies whose card buffer is the layer's that the list's commands
     /// read or write, each once, by pointer ([`HostList::hold_copy`]).
     copies_held: FastMap<usize, std::sync::Arc<crate::shadow::Shadow>>,
-    /// What else the list's commands need alive until it has run: a DLSS
-    /// feature it evaluated (`crate::dlss`).
+    /// What else the list's commands need alive until it has run.
     held: Vec<Box<dyn std::any::Any + Send>>,
     /// Buffer ranges refreshed since the last title copy (host copy,
     /// address, bytes): refreshing them again would find the same bytes.
@@ -7180,10 +7099,7 @@ fn boost_mmcss_games() -> MmcssGuard {
     use windows::Win32::System::Threading::{
         GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
     };
-    if use_mmcss
-        && !on_wine()
-        && let Some(fns) = avrt_fns()
-    {
+    if use_mmcss && let Some(fns) = avrt_fns() {
         let mut task_index = 0u32;
         // SAFETY: `w!("Games")` is null-terminated UTF-16 and `task_index` is valid.
         let handle = unsafe { (fns.set)(w!("Games").as_ptr(), &mut task_index) };
@@ -11062,13 +10978,10 @@ impl Host {
             if !flights.is_empty() {
                 // SAFETY: a plain query.
                 if unsafe { self.device.GetDeviceRemovedReason() }.is_err() {
-                    // A removed device's fences read as reached (vkd3d-proton
-                    // with its fault report and breadcrumbs off), so these are
+                    // A removed device's fences read as reached, so these are
                     // every flight the line held, the ones the card finished
                     // before the fault among them: which one it stood in is
-                    // not known here, so all are named. (With the fault
-                    // report on, fences stay blocked and the wait for the
-                    // first unfinished flight names it, [`wait_card`].)
+                    // not known here, so all are named.
                     say_flights(&flights, "landing at the removal", 3, true);
                     let runs: Vec<&HostList> = flights
                         .iter()
@@ -11934,7 +11847,7 @@ impl Host {
     }
 
     /// Runs `list`, a closed list of frame generation's
-    /// (`crate::dlssfg`), on the graphics queue, behind everything sent to
+    /// (`crate::framegen`), on the graphics queue, behind everything sent to
     /// it so far, and signals `fence` with `value` behind it. The list
     /// reads the texture the title presents and textures of the caller's
     /// own, and writes those and the swap chain's buffer: nothing a flight
@@ -12371,7 +12284,6 @@ impl Host {
                         self.flush_prelude_sends(prelude);
                     }
                     sendprep::blocked();
-                    let waiting = std::time::Instant::now();
                     {
                         let _phase = crate::vmcalls::enter(crate::vmcalls::Phase::RelayWait);
                         relay_wait(WHY_READ, |line| !met(line));
@@ -12860,7 +12772,7 @@ impl Host {
                                         notes.len()
                                     );
                                     // (all of them: the one the card stopped in may be the
-                                    // list's first, as vkd3d-proton's breadcrumbs showed)
+                                    // list's first)
                                     for note in notes.iter().take(400) {
                                         tracing::warn!(
                                             "  unfinished list {n} command: {}",
@@ -13100,7 +13012,6 @@ impl Host {
     /// lists that never started, the pipelines they bind).
     fn removal_data(&self, runs: &[&HostList]) -> String {
         let Ok(dred) = self.device.cast::<ID3D12DeviceRemovedExtendedData1>() else {
-            // vkd3d-proton has only the settings, as stubs: no data.
             return if dred_hw_on() {
                 "; no device-removed data from this D3D12".to_owned()
             } else {
@@ -14873,8 +14784,7 @@ impl HostList {
     /// in and their offset there, the host GPU address and the CPU pointer.
     ///
     /// The buffer is lent, not counted (no AddRef, and no Release when the
-    /// caller is done: a count every recording thread's binds changed
-    /// under vkd3d-proton). The list holds it until it is reset or released
+    /// caller is done). The list holds it until it is reset or released
     /// (`HostList::clear`: its chunks given back, its uploads let go), and
     /// that is done only with the list closed after its submissions ran,
     /// never while a recording call holds the list: within the caller's
@@ -16241,10 +16151,7 @@ fn unfinished_flights() {
 }
 
 /// Diagnostics: the rest of a wait for the card that already took long, in
-/// 1 s slices; a removed host device ends the run here. With vkd3d-proton's
-/// fault report or breadcrumbs on (`VKD3D_CONFIG=fault`, `breadcrumbs`) a
-/// removed device's fences stay where they were (its `command.c`,
-/// `d3d12_device_removed_unblocks_fences`), so the wait would never end.
+/// 1 s slices; a removed host device ends the run here.
 #[cfg(feature = "diagnostics")]
 fn wait_long(event: HANDLE, what: &str) {
     loop {
@@ -16423,43 +16330,15 @@ unsafe extern "system" {
     ) -> i32;
 }
 
-/// Whether we run under Wine (ntdll exports `wine_get_version`).
-pub(crate) fn on_wine() -> bool {
-    static WINE: OnceLock<bool> = OnceLock::new();
-    *WINE.get_or_init(|| {
-        use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
-        // SAFETY: plain lookups in ntdll, always loaded.
-        unsafe {
-            let ntdll = GetModuleHandleA(c"ntdll.dll".as_ptr().cast());
-            !ntdll.is_null() && GetProcAddress(ntdll, c"wine_get_version".as_ptr().cast()).is_some()
-        }
-    })
-}
-
 /// Copies host memory into title memory after a submission (what shaders
 /// wrote), leaving pages that are not mapped alone. Whether every byte was
 /// written: if not, a 4 KiB piece or more was not (others may have been).
 pub(crate) fn write_mapped(dst: *mut u8, src: *const u8, len: usize) -> bool {
-    use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
-    // Under Wine, writes into our own process (`NtWriteVirtualMemory`,
-    // `WriteProcessMemory`) are wineserver requests, thousands a second
-    // in gameplay behind one busy server thread; a read of our own process
-    // is copied in place, and checks that its destination is writable
-    // first. So there the write is a read from the host copy into the
-    // title page.
-    let wine = on_wine();
     let write = |at: usize, n: usize| {
         let from = src.wrapping_add(at - dst as usize);
         let mut done = 0;
-        if wine {
-            // SAFETY: the source is our mapped host copy; Wine checks the
-            // destination before it copies.
-            return unsafe {
-                ReadProcessMemory(GetCurrentProcess(), from.cast(), at as _, n, &mut done) != 0
-            };
-        }
-        // Elsewhere with the kernel's own call (`NtWriteVirtualMemory`) and
+        // With the kernel's own call (`NtWriteVirtualMemory`) and
         // not `WriteProcessMemory`, which first asks what the pages are (as
         // `VirtualQuery` does: about 2 ms a call in the title's big pools,
         // see [`copy_mapped`]): putting back what shaders wrote cost
@@ -16664,18 +16543,12 @@ pub(crate) fn swap_format(format: DXGI_FORMAT) -> Option<DXGI_FORMAT> {
 /// 4). With frame generation two pictures or more are presented to each of
 /// the title's, and with two buffers a present of ours waited for a buffer
 /// to come free, under the presenting side's lock, which the title's present
-/// waits for (`crate::dlssfg`): the frame it ends waited with it.
+/// waits for: the frame it ends waited with it.
 fn buffers() -> u32 {
     static BUFFERS: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *BUFFERS.get_or_init(|| {
         // Two where AMD's swap chain paces frame generation: it has pictures of its own (SAS CNF SCL LAUNCHER).
-        let default = if crate::xefg::on() {
-            4
-        } else if crate::fsrfg::proxy_asked() {
-            2
-        } else {
-            3
-        };
+        let default = if crate::fsrfg::proxy_asked() { 2 } else { 3 };
         let asked = crate::envshim::var("SCL_SWAP_BUFFERS").ok();
         match asked.as_deref().map(str::trim).map(str::parse::<u32>) {
             None => default,
@@ -16719,40 +16592,6 @@ pub(crate) fn present_flags() -> DXGI_PRESENT {
     } else {
         DXGI_PRESENT(0)
     }
-}
-
-/// Whether explicit VSync (`SCL_VSYNC=1`) was requested.
-pub(crate) fn vsync_requested() -> bool {
-    static VSYNC: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *VSYNC.get_or_init(|| {
-        crate::envshim::var("SCL_VSYNC")
-            .ok()
-            .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true"))
-    })
-}
-
-/// Resolved `(sync_interval, flags)` for `IDXGISwapChain::Present`.
-/// When `SCL_VSYNC=1`, uses `Present(1, 0)` on plain/FSR/XeSS paths and on
-/// Streamline DLSS-G when `is_vsync_support_available` is supported (falling
-/// back to `Present(0, 0)` if Streamline explicitly reports VSync unsupported).
-pub(crate) fn present_params() -> (u32, DXGI_PRESENT) {
-    if vsync_requested() {
-        if crate::streamline::active()
-            && crate::dlssfg::running() == Some(crate::dlssfg::Generator::Dlss)
-            && crate::streamline::dlssg_vsync_supported() == Some(false)
-        {
-            static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-            if !SAID.swap(true, Ordering::Relaxed) {
-                tracing::warn!(
-                    "VSync: Streamline reports DLSS-G VSync unavailable on this driver/display \
-                     (is_vsync_support_available=false); falling back to sync_interval=0 without tearing"
-                );
-            }
-            return (0, DXGI_PRESENT(0));
-        }
-        return (1, DXGI_PRESENT(0));
-    }
-    (0, present_flags())
 }
 
 struct Presenter {
@@ -16945,10 +16784,6 @@ impl Meter {
     /// Counts a presented frame.
     fn frame(&mut self, hwnd: HWND) {
         let now = std::time::Instant::now();
-        let h_us = HITCH_US.each_ref().map(|c| c.swap(0, Ordering::Relaxed));
-        let drawn_now = crate::draw::drawn();
-        let frame_draws =
-            drawn_now.saturating_sub(HITCH_DRAWN_PREV.swap(drawn_now, Ordering::Relaxed));
         if let Some(before) = self.presented.replace(now) {
             let us = (now - before).as_micros().min(u128::from(u32::MAX)) as u32;
             self.intervals.push(us);
@@ -16980,7 +16815,7 @@ impl Meter {
             return;
         }
         crate::frametimes::flush();
-        crate::dlssfg::line();
+        crate::framegen::line();
         let drawn = crate::draw::drawn();
         let frames = f64::from(self.frames);
         let fps = frames / elapsed.as_secs_f64();
@@ -17176,7 +17011,6 @@ impl Meter {
             self.logged = std::time::Instant::now();
             self.intervals_line();
             crate::submitahead::line(frames);
-            crate::reflex::line();
             #[cfg(feature = "diagnostics")]
             crate::descriptor::makings_line();
             #[cfg(feature = "diagnostics")]
@@ -17408,7 +17242,7 @@ impl Host {
         // size, and the planes are drawn down to it: the generated frames have that size, and
         // in larger buffers (the interface is 3840x2160 below a 4K output) some of them were
         // shown black (SCL issue 237, found by jmsncode; from SAS CNF SCL LAUNCHER 1.4.1).
-        let (width, height) = if crate::dlssfg::at_picture_size() {
+        let (width, height) = if crate::framegen::at_picture_size() {
             own
         } else {
             over.iter()
@@ -17449,8 +17283,7 @@ impl Host {
         if (p.width, p.height, p.format) != (width, height, format) {
             // Presents sent ahead hold back buffers until they have run.
             settle_now(WHY_SYNC);
-            crate::dlssfg::before_resize();
-            crate::framewarp::before_resize();
+            crate::framegen::before_resize();
             // SAFETY: no back buffer is held; every submission was waited for.
             let resized = {
                 let _vt = crate::vramtrace::scope(crate::vramtrace::Site::SwapChain);
@@ -17482,8 +17315,9 @@ impl Host {
         // generates before it, unless the frame is read back at once.
         let read_now = crate::capture::wanted(frame) || crate::capture::listed(frame);
         crate::sharpen::trim_disabled();
-        let laid: Vec<crate::dlssfg::Over> = over.iter().map(|plane| (plane.0, plane.1)).collect();
-        if crate::dlssfg::present(
+        let laid: Vec<crate::framegen::Over> =
+            over.iter().map(|plane| (plane.0, plane.1)).collect();
+        if crate::framegen::present(
             self,
             &p.swap_chain,
             shown,
@@ -17547,51 +17381,6 @@ impl Host {
                 unread.extend(from);
             }
             crate::barriers::record_textures(list, &read);
-            // Intel's swap chain is told the HUD-less picture's state as a legacy one (COPY_SOURCE) and moves it with
-            // legacy barriers from that state and back, so the picture must be in exactly the COPY_SOURCE layout:
-            // `read` leaves subresources whose layout merely allows a copy (COMMON, GENERIC_READ, the direct queue's)
-            // where they are, and a legacy barrier from a state the texture is not in is undefined (on AMD it can
-            // leave compression metadata wrong). Taken there for the tag and back with `unread`.
-            let exact: Vec<[crate::barriers::Texture; 2]> = if whole && crate::xefg::presents() {
-                shown
-                    .layouts()
-                    .into_iter()
-                    .filter(|&(_, layout)| {
-                        layout != crate::barriers::LAYOUT_COPY_SOURCE
-                            && crate::barriers::holds(layout, crate::barriers::ACCESS_COPY_SOURCE)
-                    })
-                    .map(|(sub, layout)| {
-                        crate::barriers::around(
-                            texture,
-                            sub,
-                            layout,
-                            crate::barriers::ACCESS_COPY_SOURCE,
-                        )
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            if !exact.is_empty() {
-                crate::barriers::record_textures(
-                    list,
-                    &exact.iter().map(|b| b[0]).collect::<Vec<_>>(),
-                );
-            }
-            // XeSS frame generation: the frame's inputs, with the picture before the interface planes as the HUD-less
-            // one. Copied whole, that is the game's picture; else it is the back buffer once the first plane is
-            // drawn on it scaled, below, as Intel's swap chain takes no HUD-less picture of another size than its
-            // back buffer (SCL issue 339; after Not4Eric's pull request 288).
-            if whole {
-                if let Some(inputs) = crate::xefg::tag(
-                    list,
-                    texture,
-                    D3D12_RESOURCE_STATE_COPY_SOURCE,
-                    [width, height],
-                ) {
-                    copy.hold(Box::new(inputs));
-                }
-            }
             // The picture: the first plane, then the others over it. With
             // planes drawn, a saved frame is read from the picture.
             let drawn = !whole || !over.is_empty();
@@ -17618,15 +17407,6 @@ impl Host {
                         false,
                         !fitted_later,
                     );
-                    // Taken now (valid only now), before the interface planes go over it; left as a render target.
-                    if let Some(inputs) = crate::xefg::tag(
-                        list,
-                        &back,
-                        D3D12_RESOURCE_STATE_RENDER_TARGET,
-                        [width, height],
-                    ) {
-                        copy.hold(Box::new(inputs));
-                    }
                 }
                 for plane in &over {
                     crate::planes::record(
@@ -17668,12 +17448,6 @@ impl Host {
             // Diagnostics: rows for the pass recorder's flash detector.
             #[cfg(feature = "diagnostics")]
             let rows = crate::passrec::rows(list, texture, frame);
-            if !exact.is_empty() {
-                crate::barriers::record_textures(
-                    list,
-                    &exact.iter().map(|b| b[1]).collect::<Vec<_>>(),
-                );
-            }
             crate::barriers::record_textures(list, &unread);
             list.ResourceBarrier(&[transition(
                 &back,
@@ -17705,11 +17479,9 @@ impl Host {
             {
                 let _zone = scl_tracy::zone!("swap chain Present");
                 let called = std::time::Instant::now();
-                crate::xefg::before_present();
                 #[cfg(windows)]
                 crate::antilag::before_present(&p.swap_chain);
                 presented(p.swap_chain.Present(0, present_flags()));
-                crate::xefg::after_present();
                 crate::hitch::since(crate::hitch::What::Present, called);
                 if flown != 0 {
                     present_ahead(flown, air, called.elapsed());
@@ -17721,17 +17493,6 @@ impl Host {
             #[cfg(not(feature = "diagnostics"))]
             Some(false)
         }
-    }
-
-    /// Graphics queue timestamp frequency in Hz for GPU timing passes (`framewarp`).
-    pub(crate) fn graphics_timestamp_frequency(&self) -> Option<u64> {
-        // SAFETY: live graphics command queue.
-        unsafe {
-            self.queues[crate::queues::GRAPHICS]
-                .GetTimestampFrequency()
-                .ok()
-        }
-        .filter(|&f| f > 0)
     }
 
     fn presenter(
@@ -17748,14 +17509,7 @@ impl Host {
         self.log_video_memory("right before the swap chain is made");
         // SAFETY: plain object creation for our window.
         unsafe {
-            let mut factory: IDXGIFactory2 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))?;
-            // Intel's XeSS frame generation swap chain when requested (`SCL_XESS_FG=2..4`);
-            // otherwise Streamline's factory proxy, else our plain swap chain.
-            if !crate::xefg::on() {
-                if let Some(proxy) = crate::streamline::upgrade_factory(&factory) {
-                    factory = proxy;
-                }
-            }
+            let factory: IDXGIFactory2 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))?;
             // Presents that the screen's refresh does not hold, where the
             // system has them ([`TEARING`]).
             let mut tearing = windows::core::BOOL(0);
@@ -17826,20 +17580,23 @@ impl Host {
                 Flags: swap_chain_flags().0 as u32,
                 ..Default::default()
             };
-            // Intel's XeSS frame generation swap chain where it is asked for and can be
-            // made (`crate::xefg`); else ours, and AMD's in its place when asked for
-            // (`crate::fsrfg::wrap`): FSR frame generation then shows and paces its
-            // frames itself. Where AMD's runtime took ours and failed, ours is made again.
-            let swap_chain = match crate::xefg::swap_chain(
-                &factory,
-                &self.device,
-                &self.queues[crate::queues::GRAPHICS],
-                hwnd,
-                &desc,
-            ) {
-                Some(intel) => intel,
-                None => {
-                    let swap_chain = factory
+            // AMD's swap chain in place of ours when asked for (`crate::fsrfg::wrap`):
+            // FSR frame generation then shows and paces its frames itself. Where AMD's
+            // runtime took ours and failed, ours is made again.
+            let swap_chain = factory
+                .CreateSwapChainForHwnd(
+                    &self.queues[crate::queues::GRAPHICS],
+                    hwnd,
+                    &desc,
+                    None,
+                    None,
+                )?
+                .cast::<IDXGISwapChain3>()?;
+            let swap_chain =
+                match crate::fsrfg::wrap(swap_chain, &self.queues[crate::queues::GRAPHICS]) {
+                    Ok(amd) => amd,
+                    Err(Some(ours)) => ours,
+                    Err(None) => factory
                         .CreateSwapChainForHwnd(
                             &self.queues[crate::queues::GRAPHICS],
                             hwnd,
@@ -17847,22 +17604,8 @@ impl Host {
                             None,
                             None,
                         )?
-                        .cast::<IDXGISwapChain3>()?;
-                    match crate::fsrfg::wrap(swap_chain, &self.queues[crate::queues::GRAPHICS]) {
-                        Ok(amd) => amd,
-                        Err(Some(ours)) => ours,
-                        Err(None) => factory
-                            .CreateSwapChainForHwnd(
-                                &self.queues[crate::queues::GRAPHICS],
-                                hwnd,
-                                &desc,
-                                None,
-                                None,
-                            )?
-                            .cast::<IDXGISwapChain3>()?,
-                    }
-                }
-            };
+                        .cast::<IDXGISwapChain3>()?,
+                };
             crate::hdr::apply_swap_chain(&swap_chain, format);
             // DXGI's own Alt+Enter puts the swap chain into its full-screen
             // state, where a flip-model swap chain presents nothing until
@@ -17879,7 +17622,7 @@ impl Host {
             SHOWN_IN.store(hwnd.0 as usize, Ordering::Release);
             // Apply startup display mode (`SCL_DISPLAY_MODE=borderless|fullscreen|windowed`)
             // asynchronously via PostMessageW to the window thread so we never deadlock the
-            // Win32 message loop from the render thread (Issue #31 & Wine PR #23).
+            // Win32 message loop from the render thread (Issue #31).
             let display_mode = crate::envshim::var("SCL_DISPLAY_MODE")
                 .or_else(|_| std::env::var("DARNER_DISPLAY_MODE"))
                 .unwrap_or_default()
@@ -18131,10 +17874,7 @@ impl Host {
     /// pool's tiled copies are measured on other cards so far
     /// (upstream #5693).
     pub(crate) fn is_amd(&self) -> bool {
-        self.adapter
-            .as_ref()
-            .and_then(|a| unsafe { a.GetDesc1() }.ok())
-            .is_some_and(|d| d.VendorId == 0x1002)
+        true
     }
 
     /// The host adapter's dedicated video memory in bytes (its physical
@@ -18145,22 +17885,6 @@ impl Host {
             .as_ref()
             .and_then(|a| unsafe { a.GetDesc1() }.ok())
             .map_or(0, |d| d.DedicatedVideoMemory as u64)
-    }
-
-    /// Whether the host GPU adapter is an NVIDIA GPU (`VendorId == 0x10de`).
-    pub(crate) fn is_nvidia(&self) -> bool {
-        self.adapter
-            .as_ref()
-            .and_then(|a| unsafe { a.GetDesc1() }.ok())
-            .is_some_and(|d| d.VendorId == 0x10de)
-    }
-
-    /// Whether the host GPU adapter is an Intel GPU (`VendorId == 0x8086`).
-    pub(crate) fn is_intel(&self) -> bool {
-        self.adapter
-            .as_ref()
-            .and_then(|a| unsafe { a.GetDesc1() }.ok())
-            .is_some_and(|d| d.VendorId == 0x8086)
     }
 
     /// The host adapter's PCI vendor and device id, if the adapter can say.
@@ -19637,17 +19361,13 @@ struct Borderless {
     /// the monitor (DWM composes it anyway when it cannot scale it in
     /// hardware) turns it on.
     composed: bool,
-    /// Running under Wine ([`on_wine`]).
-    wine: bool,
 }
 
 impl Borderless {
     /// Whether the window stays a pixel short of its monitor (and topmost)
-    /// so that DWM keeps it in Composed Flip. Never under Wine: there is no
-    /// DWM, and winex11 marks a window full-screen (`_NET_WM_STATE_FULLSCREEN`)
-    /// only if it covers its whole monitor.
+    /// so that DWM keeps it in Composed Flip.
     fn stays_short(self) -> bool {
-        !self.exact && !self.wine && self.composed
+        !self.exact && self.composed
     }
 }
 
@@ -19761,18 +19481,16 @@ fn switch_borderless(hwnd: HWND) {
             })
         };
         let exact = env_on("SCL_BORDERLESS_EXACT");
-        let wine = on_wine();
         let policy = Borderless {
             exact,
             composed: OVERSIZED_SWAPCHAIN.load(Ordering::Relaxed)
                 || env_on("SCL_NO_TEARING")
                 || env_on("SCL_BORDERLESS_COMPOSED"),
-            wine,
         };
         let mw = m.right - m.left;
         let mh = m.bottom - m.top;
         let packed = SWAPCHAIN_SIZE.load(Ordering::Acquire);
-        let (ox, oy, fit_w, fit_h) = if wine || env_on("SCL_BORDERLESS_STRETCH") {
+        let (ox, oy, fit_w, fit_h) = if env_on("SCL_BORDERLESS_STRETCH") {
             (0, 0, mw, mh)
         } else {
             fit_aspect(mw, mh, (packed >> 32) as u32, packed as u32)
@@ -20757,7 +20475,6 @@ mod borderless_tests {
             Borderless {
                 exact: false,
                 composed: true,
-                wine: false
             }
             .stays_short()
         );
@@ -20765,7 +20482,6 @@ mod borderless_tests {
             !Borderless {
                 exact: false,
                 composed: false,
-                wine: false
             }
             .stays_short()
         );
@@ -20773,35 +20489,6 @@ mod borderless_tests {
             !Borderless {
                 exact: true,
                 composed: true,
-                wine: false
-            }
-            .stays_short()
-        );
-    }
-
-    #[test]
-    fn wine_covers_its_monitor_exactly() {
-        assert!(
-            !Borderless {
-                exact: false,
-                composed: true,
-                wine: true
-            }
-            .stays_short()
-        );
-        assert!(
-            !Borderless {
-                exact: false,
-                composed: false,
-                wine: true
-            }
-            .stays_short()
-        );
-        assert!(
-            !Borderless {
-                exact: true,
-                composed: true,
-                wine: true
             }
             .stays_short()
         );

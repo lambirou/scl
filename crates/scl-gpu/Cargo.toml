@@ -45,8 +45,6 @@ syn = { version = "2", features = ["full"] }
 [features]
 # Debugging switches (frame capture, the host debug layer, per-draw data).
 diagnostics = []
-# NVIDIA's Aftermath (`aftermath.rs`): off in every build unless asked for.
-aftermath = []
 
 [lints]
 workspace = true

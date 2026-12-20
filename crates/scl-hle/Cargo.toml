@@ -59,8 +59,6 @@ windows-sys = { workspace = true, features = [
 [features]
 # Debugging switches (scripted keys and the like).
 diagnostics = ["scl-gpu/diagnostics", "scl-loader/diagnostics"]
-# NVIDIA's Aftermath (`scl-gpu` `aftermath.rs`).
-aftermath = ["scl-gpu/aftermath"]
 
 [lints]
 workspace = true

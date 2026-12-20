@@ -821,42 +821,6 @@ impl Module {
         }
     }
 
-    /// Looks up an already-declared `dx.op.<name>` function without allocating
-    /// a `String` or parameter `Vec<Ty>` on hit, verifying its stored signature
-    /// matches `(ret, [opcode_ty, args...])` so no type-table side effect is
-    /// ever bypassed on a mismatch.
-    pub(crate) fn existing_dx_op(
-        &self,
-        name: &str,
-        ret: Ty,
-        opcode_ty: Ty,
-        args: &[V],
-    ) -> Option<V> {
-        let mut buf = [0u8; 64];
-        let id = if 6 + name.len() <= buf.len() {
-            buf[..6].copy_from_slice(b"dx.op.");
-            buf[6..6 + name.len()].copy_from_slice(name.as_bytes());
-            let key = std::str::from_utf8(&buf[..6 + name.len()]).ok()?;
-            *self.func_ids.get(key)?
-        } else {
-            let full = format!("dx.op.{name}");
-            *self.func_ids.get(&full)?
-        };
-        let fty = self.funcs[id as usize].ty;
-        let TypeDef::Func(f_ret, ref f_params) = self.types[fty.0 as usize] else {
-            return None;
-        };
-        if f_ret != ret || f_params.len() != 1 + args.len() || f_params[0] != opcode_ty {
-            return None;
-        }
-        for (&p, &a) in f_params[1..].iter().zip(args) {
-            if p != self.type_of(a) {
-                return None;
-            }
-        }
-        Some(V::Func(id))
-    }
-
     /// A function declaration (or `main` with `body`), found by name.
     pub fn function(&mut self, name: &str, ty: Ty, attr: Option<Attr>, body: bool) -> V {
         if let Some(&i) = self.func_ids.get(name) {

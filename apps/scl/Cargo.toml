@@ -41,9 +41,5 @@ diagnostics = [
 # thread names for `tracy-profiler` or `tracy-capture` to read. Off in the
 # release and diag builds.
 tracy = ["scl-tracy/tracy"]
-# NVIDIA's Aftermath on Windows (`scl-gpu` `aftermath.rs`, `SCL_AFTERMATH`): built only
-# when asked for (`--features aftermath`).
-aftermath = ["scl-hle/aftermath"]
-
 [lints]
 workspace = true

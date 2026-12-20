@@ -205,7 +205,7 @@ fn a_skip_before_a_counted_loop_that_reads_a_lane_is_left_out_only_where_named()
     let marked = with_gone(true, || with_loops_open(true, || without_skips(&p, true)))
         .expect("left out, as a mark");
     assert_eq!(left(&marked).len(), 1);
-    let (open, _) = without_stall_guard(|| without_skips(&p, true));
+    let open = without_stall_guard(|| without_skips(&p, true));
     assert!(open.is_some(), "the guard is what kept it");
 }
 

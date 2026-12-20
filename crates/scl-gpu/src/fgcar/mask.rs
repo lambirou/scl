@@ -246,7 +246,7 @@ fn texture(
         ..Default::default()
     };
     // Committed, so zeroed.
-    crate::dlssfg::texture(&desc, state).ok_or_else(|| format!("{what} could not be made"))
+    crate::framegen::texture(&desc, state).ok_or_else(|| format!("{what} could not be made"))
 }
 
 impl Mask {

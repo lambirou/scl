@@ -49,8 +49,6 @@ pub(super) enum Item {
     See,
     /// The size of the new look's text.
     Text,
-    /// NVIDIA's shader heap.
-    Heap,
     /// One of `super::extra::STARTS`.
     Start(usize),
     /// Writes every F10 setting to a shareable `.ini` (`super::share`).
@@ -148,10 +146,7 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
     ),
     (
         "look.tab.memory",
-        &[(
-            "look.section.memory",
-            &["+stream_budget", "+card_budget", "*heap", "nvapi_cvv"],
-        )],
+        &[("look.section.memory", &["+stream_budget", "+card_budget"])],
     ),
     (
         "look.tab.upscaling",
@@ -176,10 +171,9 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
         &[
             (
                 "look.section.generation",
-                &["frame_generation", "frame_generator", "+fg_backend"],
+                &["frame_generation", "frame_generator"],
             ),
-            ("look.section.compat", &["+mfg_unlocker"]),
-            ("look.section.latency", &["reflex", "antilag2"]),
+            ("look.section.latency", &["antilag2"]),
             (
                 "look.section.blur",
                 &["motion_blur", "motion_blur_limit", "motion_blur_scale"],
@@ -242,9 +236,6 @@ fn tabs(s: &State) -> Vec<Tab> {
                             }
                             if k == "*text" {
                                 return Some(Item::Text);
-                            }
-                            if k == "*heap" {
-                                return Some(Item::Heap);
                             }
                             if k == "*restart" {
                                 return Some(Item::Restart);
@@ -351,16 +342,6 @@ fn values_of(s: &State, item: &Item) -> Option<(usize, usize)> {
                 .position(|t| t.0 == text_size(s).0)
                 .unwrap_or(0),
         )),
-        Item::Heap => {
-            let now = super::extra::asked().or(super::extra::heap().flatten());
-            Some((
-                super::extra::HEAPS.len(),
-                super::extra::HEAPS
-                    .iter()
-                    .position(|&mb| Some(mb) == now)
-                    .unwrap_or(0),
-            ))
-        }
         Item::Start(i) if !super::extra::fixed(i) => Some((
             super::extra::STARTS[i].values.len(),
             super::extra::current(s, i),
@@ -392,13 +373,6 @@ fn set_to(s: &mut State, item: Item, to: usize) {
             }
         }
         Item::Text => menu::set_value(s, "text", (to != 0).then_some(TEXTS[to].0)),
-        Item::Heap => {
-            let mb = super::extra::HEAPS[to];
-            let now = super::extra::asked().or(super::extra::heap().flatten());
-            if Some(mb) != now && !super::extra::set_heap(mb) {
-                s.menu.note = Some(t("look.heap.refused").to_owned());
-            }
-        }
         Item::Start(i) => {
             if super::extra::current(s, i) != to {
                 super::extra::set(s, i, to);
@@ -532,26 +506,6 @@ pub(super) fn act_on(s: &mut State, act: u32) {
                     (now + 1) % n
                 };
                 menu::set_value(s, "text", (to != 0).then_some(TEXTS[to].0));
-            }
-            Some(Item::Heap) => {
-                if act & RESET == 0 {
-                    let now = super::extra::asked().or(super::extra::heap().flatten());
-                    let to = match now {
-                        Some(1024) if !back => 2048,
-                        Some(2048) if back => 1024,
-                        Some(mb @ (1024 | 2048)) => mb,
-                        _ => {
-                            if back {
-                                2048
-                            } else {
-                                1024
-                            }
-                        }
-                    };
-                    if Some(to) != now && !super::extra::set_heap(to) {
-                        s.menu.note = Some(t("look.heap.refused").to_owned());
-                    }
-                }
             }
             Some(&Item::Start(i)) if super::extra::STARTS[i].key == "graphics_preset" => {
                 if act & CONFIRM != 0 {
@@ -726,13 +680,6 @@ pub(super) fn text_names() -> Vec<&'static str> {
     TEXTS.iter().map(|t| t.0).collect()
 }
 
-fn heap_name(mb: Option<u32>) -> String {
-    match mb {
-        Some(mb) => format!("{mb} MiB"),
-        None => format!("512 MiB ({})", t("look.heap.driver_default")),
-    }
-}
-
 fn console_name(series_s: bool) -> &'static str {
     if series_s {
         "Xbox Series S"
@@ -850,23 +797,6 @@ fn view(s: &State) -> View {
                     dim: false,
                     pending: false,
                 },
-                Item::Heap => {
-                    let read = super::extra::heap();
-                    let pending = super::extra::asked().is_some_and(|a| Some(Some(a)) != read);
-                    pending_any |= pending;
-                    let shown = super::extra::asked().map(Some).or(read);
-                    Line::Row {
-                        label: t("look.heap.label").to_owned(),
-                        value: shown.map_or_else(|| t("look.heap.unknown").to_owned(), heap_name),
-                        values: super::extra::HEAPS
-                            .iter()
-                            .map(|&mb| heap_name(Some(mb)))
-                            .collect(),
-                        control: Control::Choice,
-                        dim: read.is_none(),
-                        pending,
-                    }
-                }
                 Item::Start(i) => {
                     let o = &super::extra::STARTS[i];
                     let at = super::extra::current(s, i);
@@ -1023,28 +953,6 @@ fn view(s: &State) -> View {
                 .collect(),
             Vec::new(),
         ),
-        Some(Item::Heap) => {
-            let read = super::extra::heap();
-            let mut notes = vec![t("look.heap.admin").to_owned()];
-            if read.is_none() {
-                notes.push(t("look.heap.unknown").to_owned());
-            }
-            if let Some(a) = super::extra::asked() {
-                notes.push(format!(
-                    "\t{}",
-                    scl_core::i18n::format("look.heap.asked", &[&heap_name(Some(a))])
-                ));
-            }
-            (
-                t("look.heap.label").to_owned(),
-                t("look.heap.about").to_owned(),
-                super::extra::HEAPS
-                    .iter()
-                    .map(|&mb| (heap_name(Some(mb)), read == Some(Some(mb))))
-                    .collect(),
-                notes,
-            )
-        }
         Some(&Item::Start(i)) => {
             let o = &super::extra::STARTS[i];
             let at = super::extra::current(s, i);
@@ -1124,7 +1032,7 @@ fn view(s: &State) -> View {
             } else {
                 "look.default.title_name"
             });
-            // "Default (SCL): DLSS ...", the value known after a colon.
+            // "Default (SCL): FSR ...", the value known after a colon.
             let detail = shown
                 .strip_prefix(short)
                 .map(str::trim)
@@ -1266,7 +1174,7 @@ fn output_size(s: &State) -> (u32, u32) {
     }
 }
 
-/// Whether DLSS or FSR upscales (the default is the layer's DLSS or FSR).
+/// Whether FSR upscales (the default is the layer's FSR).
 fn upscaler_on(s: &State) -> bool {
     opt_of(s, "upscaler")
         .and_then(value_of)

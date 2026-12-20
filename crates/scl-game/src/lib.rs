@@ -2,6 +2,8 @@
 //! identities, and the hooks we place in its code (located by per-build
 //! offsets or byte-pattern signatures).
 
+#[cfg(not(windows))]
+compile_error!("SCL supports only Windows 10/11 x64");
 pub mod hooks;
 pub mod mips;
 pub mod prompts;
