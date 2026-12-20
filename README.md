@@ -1,76 +1,68 @@
-# SCL
+![SCL — Scarlett Compatibility Layer](docs/images/scl.svg)
 
-SCL is a compatibility layer that runs Xbox Series (Scarlett Project) titles natively on Windows, from files you supply. **scl** supports only **AMD Radeon RDNA 2 and newer cards** (RX 6000, RX 7000, RX 9000) on **Windows 10/11 x64**. Older AMD cards (RX 5000, Vega, Polaris) are not supported.
+**SCL runs Xbox Series X|S titles natively on Windows** using your own local files. You need Windows 10 or 11 x64 and an **AMD Radeon RDNA 2 or newer** GPU (RX 6000, 7000 or 9000 series).
 
-**This repository contains no game files, code or assets.** You supply your own. scl is not affiliated with or endorsed by any game developer or publisher.
+## Download · v1.0.0-beta
 
-**[⬇ Download the latest release](https://github.com/lambirou/scl/releases/latest)** — one zip, ready to run.
+| Windows x64 | What's included | Size | Verify |
+| :--- | :--- | ---: | :--- |
+| **[Download full ZIP](https://github.com/lambirou/scl/releases/download/v1.0.0-beta/scl-1.0.0-beta-win-x64-full.zip)** | Launcher, runtime DLLs, SCL and shaders | 74.3 MB | [SHA-256](https://github.com/lambirou/scl/releases/download/v1.0.0-beta/scl-1.0.0-beta-win-x64-full.zip.sha256) |
+| **[Download update ZIP](https://github.com/lambirou/scl/releases/download/v1.0.0-beta/scl-1.0.0-beta-win-x64-update.zip)** | SCL and shaders for an existing installation | 12.7 MB | [SHA-256](https://github.com/lambirou/scl/releases/download/v1.0.0-beta/scl-1.0.0-beta-win-x64-update.zip.sha256) |
 
----
+[Release notes](https://github.com/lambirou/scl/releases/tag/v1.0.0-beta) · [First launch](#first-launch) · [Updating](#updating) · [How it works](#how-it-works) · [Troubleshooting](#troubleshooting) · [Build from source](#building-from-source)
 
-## Quick start
+## First launch
 
-1. **Unpack** the zip into a new, empty folder. Updating? Use a new folder too and copy your old `data\` folder into it (your saves and settings).
-2. **Open `launcher.cmd`.**
-3. On the **Start** tab: **Browse...** to the folder with your files, then press **"Use the recommended settings for this PC"**.
-4. Press **Start game**.
+1. Extract the **full ZIP** into a writable folder. Open `scl\launcher.cmd`.
+2. Click **Browse** and select the folder containing your game files. No game files are included.
+3. Choose a console profile. Try **Series S** for lower texture detail on cards with 8–10 GB of VRAM or **Series X** for higher detail on cards with 12 GB or more.
+4. Click **Prepare shaders**. The first build can take several minutes. Once it finishes, click **Launch**.
 
-The first start builds the shaders for your card once. That takes 10–30 minutes, and the panel at the top counts it; nothing is frozen. Later starts take seconds.
+During play, press <kbd>F9</kbd> to check frame rate and memory use or <kbd>F10</kbd> to change graphics settings.
 
-While running: **F10** opens the graphics settings (the same as the launcher's Graphics tab), **F9** shows the frame rate and memory use.
+## Updating
 
-| Your card     | Console the launcher picks                           |
-| ------------- | ---------------------------------------------------- |
-| 12 GB or more | Xbox Series X: the full picture                      |
-| 8–10 GB       | Xbox Series S: lower detail, textures one level down |
+Close SCL and back up your installation, especially `data\` (saves and settings). Extract the **update ZIP** into your existing `scl\` folder. Merge the two `bin\` folders and replace matching files. Keep the launcher, runtime DLLs and personal files.
 
-Laptops and PCs with a CPU's built-in graphics: in **Windows Settings → System → Display → Graphics**, set `bin\scl.exe` to **High performance**.
+To check the installed version, run `.\bin\scl.exe --version` from the SCL folder. This release prints `scl 1.0.0-beta`.
 
----
+## How it works
 
-## The launcher
+![SCL translates calls and shaders from your local files for Direct3D 12 on AMD Radeon. Later launches reuse shaders from the disk cache.](docs/images/pipeline.svg)
 
-| Tab          | What is there                                                                                             |
-| ------------ | --------------------------------------------------------------------------------------------------------- |
-| **Start**    | Folder with your files, recommended settings for your PC, console, language                               |
-| **Graphics** | Resolution (ultrawide included), display, frame-rate cap, upscaler, frame generation, low latency, detail |
-| **Controls** | Mouse and keyboard, button prompts (key caps, PlayStation, Xbox), your keys                               |
-| **Problems** | One fix per symptom, expert settings apart, one button back to the defaults                               |
+SCL handles console API calls on Windows and translates shaders for Direct3D 12. It stores compiled shaders and pipelines in `cache\`, separate from your saves. Changes to the translator or graphics driver can trigger a rebuild.
 
-Every setting says what it does under it. Options that do nothing on your card are hidden.
+## Troubleshooting
 
-**Frame generation:** AMD FSR frame generation (FSR 4 on RX 9000 cards that have it, else FSR 3.1), paced by AMD's own swap chain or scl's pacer.
+| Symptom | What to try |
+| :--- | :--- |
+| Missing DLLs or launcher | Extract the **full ZIP** into a fresh folder. The update requires an existing installation. |
+| Windows selects integrated graphics | In **Settings → System → Display → Graphics**, add `bin\scl.exe` and choose **High performance**. |
+| Graphics device removed or VRAM exhausted | Try **Series S** and close other GPU-intensive applications. |
+| Memory allocation fails | Set the Windows page file to **System managed size**. |
+| Unsupported GPU | RX 5000, Vega and Polaris cards predate RDNA 2. SCL requires a newer Radeon GPU. |
 
----
+Still stuck? Check the [troubleshooting guide](docs/troubleshooting-and-crashes.md) or [report an issue](https://github.com/lambirou/scl/issues/new/choose) with your GPU, driver version, CPU, RAM and console profile. Run `.\bin\scl.exe zip-logs` from the SCL folder and review the archive for personal information before sharing it.
 
-## Something goes wrong?
+> [!WARNING]
+> Download builds from [GitHub Releases](https://github.com/lambirou/scl/releases). Compare the ZIP's SHA-256 hash with the linked checksum. Never run scripts or commands posted in issue comments.
 
-| Symptom                                                                              | What to do                                                                                                                      |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| Crash while the shaders are built (RX 9000, `amdxc64.dll`)                           | Fixed in 4.6. Using an older build? Set **Problems → Shader wave width → 32**.                                                  |
-| Crash right after the shaders, or later: `exit -2005270523` (the graphics card lost) | Keep **Problems → GPU crash data** on: scl learns from the crash and the next start avoids it. Still happening? Send the logs. |
-| Short stutters while driving                                                         | **Problems → Pipeline wait → 8 ms**                                                                                             |
-| Map or pause menu stays blue (8 GB cards)                                            | Fixed in 4.6; else set `stream_budget = default` in `options.ini`                                                               |
-| FSR frame generation stutters, flickers or shows black frames                        | **Problems → Frame generation pacing → scl**, and turn off AMD Adrenalin's global Anti-Lag for scl                            |
-| "memory allocation of ... bytes failed"                                              | Set Windows' page file to "System managed" (scl needs about 11 GB)                                                             |
-| RX 5000, Vega or Polaris                                                        | Not supported: SCL requires an AMD Radeon RDNA 2 (RX 6000) or newer card on Windows 10/11 x64.                                   |
+## Documentation
 
-**Reporting a bug:** in the launcher press **"Zip logs for a report"** (your Windows user name is taken out) and attach the zip to an [issue](https://github.com/lambirou/scl/issues), with your card, driver version, CPU, RAM and the console you play as.
-
-> ⚠️ **Never run commands or scripts posted in issue comments**, especially lines with `iex`, `irm` or `powershell`. Bot accounts post malware here disguised as fixes. Real fixes come in a release.
-
----
+[Controls and input](docs/controls-and-input.md) · [Environment variables](docs/environment-variables.md) · [Benchmarking](docs/benchmark.md) · [FAQ](docs/faq.md)
 
 ## Building from source
 
-Windows 10/11 x64, Rust (`rust-toolchain.toml` picks the version), Visual Studio 2022 C++ build tools and the Windows SDK (`dxc.exe`).
+Install the Rust toolchain pinned in [rust-toolchain.toml](rust-toolchain.toml), Visual Studio 2022 C++ Build Tools and the Windows SDK with `dxc.exe`. From the repository root on Windows x64, run
 
 ```powershell
-cargo build --release -p scl
+cargo build --release --locked -p scl
 ```
 
-Copy `target\release\scl.exe` into the `bin\` folder of a release package. Every `SCL_*` switch is listed in [docs/environment-variables.md](docs/environment-variables.md).
+Copy `target\release\scl.exe` and the matching `target\shader-replace\` directory into the full package's `bin\` folder. Keep the runtime DLLs in place.
 
 ---
 
-Licensed under **GPL-3.0-or-later**. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for third-party licenses and ported-code provenance.
+**GPL-3.0-or-later** · [License](LICENSE) · [Third-party notices](NOTICE)
+
+SCL is an independent project. No game developer or publisher endorses it or is affiliated with it.

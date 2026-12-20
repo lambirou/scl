@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
+  <title id="title">How SCL renders a frame</title>
+  <desc id="desc">SCL loads local files, handles console calls and translates shaders for Direct3D 12. A disk cache lets later runs reuse compiled shaders.</desc>
+  <defs>
+    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1.2" fill="#225058"/></pattern>
+    <g id="arrow" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M0 0h48l28-18h88l28 18h48M0 10h51l28-18h82l28 18h51" stroke="#34666b" stroke-width="2"/>
+      <path d="M0-10h45l28-18h94l28 18h43m-10-9 10 9-10 9" stroke="#ff7954" stroke-width="4"/>
+    </g>
+  </defs>
+  <rect width="1200" height="360" rx="18" fill="#091f27"/>
+  <rect x="10" y="10" width="1180" height="152" fill="url(#dots)"/>
+  <use href="#arrow" x="275" y="105"/><use href="#arrow" x="685" y="105"/>
+  <g stroke-linejoin="round" stroke-linecap="round" stroke-width="4" stroke="#88f2db">
+    <g transform="translate(119 47)">
+      <path d="M0 90V0h51l14 16h70v74Z" fill="#15454a"/>
+      <path d="M18 66V26h102v40" fill="#c8f8e7"/>
+      <path d="M34 36h48" stroke="#267479"/>
+      <path d="M0 90l15-42h133l-13 42Z" fill="#278360"/>
+      <path d="M27 74h29" stroke="#ffb194" stroke-width="6"/>
+    </g>
+    <g transform="translate(600 56)">
+      <path d="M-66 55 0 26l66 29L0 85Z" fill="#16545a"/>
+      <path d="M-66 29 0 0l66 29L0 59Z" fill="#ff7954" stroke="#ffad84"/>
+      <path d="M-66 3 0-26 66 3 0 33Z" fill="#348e8d"/>
+      <path d="M-29 3 0-10 29 3 0 16Z" fill="#10343b"/>
+    </g>
+    <g transform="translate(935 42)">
+      <rect width="146" height="87" rx="6" fill="#143e47"/>
+      <path d="M11 76 50 30l29 33 22-24 34 37Z" fill="#2c8584" stroke="none"/>
+      <path d="M11 76 50 30l29 33 22-24 34 37" fill="none" stroke-width="3"/>
+      <circle cx="79" cy="23" r="9" fill="#ff7954" stroke="none"/>
+      <path d="M73 88v13m-29 0h58"/>
+    </g>
+  </g>
+  <g text-anchor="middle" font-family="Segoe UI,Arial,sans-serif">
+    <g fill="#f3f9f3" font-size="32" font-weight="700">
+      <text x="192" y="197">Local files</text><text x="600" y="197">SCL</text><text x="1008" y="197">Direct3D 12</text>
+    </g>
+    <g fill="#99d9cf" font-size="23">
+      <text x="192" y="237">Your selected folder</text><text x="600" y="237">API calls &amp; shader translation</text><text x="1008" y="237">AMD Radeon GPU</text>
+    </g>
+  </g>
+  <path d="M600 253v19M44 272h1112" stroke="#326063" stroke-width="2"/>
+  <g transform="translate(256 316)" stroke="#ff906a" stroke-width="3" fill="none" stroke-linecap="round">
+    <path d="M14-4a15 15 0 1 0-2 13M14-15v12H2"/>
+  </g>
+  <text x="293" y="324" fill="#d4eee8" font-family="Segoe UI,Arial,sans-serif" font-size="23">Later launches reuse compiled shaders from the local cache.</text>
+</svg>
