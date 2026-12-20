@@ -631,8 +631,9 @@ mod sampler {
     /// The settings' upscaler modes (`scl_game`'s `upscaler_mode`): the
     /// part of the output's side the title renders, and the key of each's
     /// name.
-    const MODES: [(f64, &str); 5] = [
+    const MODES: [(f64, &str); 6] = [
         (1.0, "menu.choice.native"),
+        (1.0 / 1.3, "menu.choice.ultra_quality"),
         (2.0 / 3.0, "menu.choice.quality"),
         (0.58, "menu.choice.balanced"),
         (0.5, "menu.choice.performance"),
@@ -1163,12 +1164,15 @@ mod sampler {
         #[test]
         fn modes_by_the_render_width_on_the_grid() {
             // Render widths as `crate::upscale::render_size` makes them.
+            assert_eq!(mode_key(1472, 1920), Some("menu.choice.ultra_quality"));
             assert_eq!(mode_key(1280, 1920), Some("menu.choice.quality"));
             assert_eq!(mode_key(1120, 1920), Some("menu.choice.balanced"));
             assert_eq!(mode_key(960, 1920), Some("menu.choice.performance"));
             assert_eq!(mode_key(640, 1920), Some("menu.choice.ultra_performance"));
+            assert_eq!(mode_key(1968, 2560), Some("menu.choice.ultra_quality"));
             assert_eq!(mode_key(1488, 2560), Some("menu.choice.balanced"));
             assert_eq!(mode_key(848, 2560), Some("menu.choice.ultra_performance"));
+            assert_eq!(mode_key(2960, 3840), Some("menu.choice.ultra_quality"));
             assert_eq!(mode_key(2224, 3840), Some("menu.choice.balanced"));
             assert_eq!(mode_key(736, 1280), Some("menu.choice.balanced"));
             assert_eq!(mode_key(432, 1280), Some("menu.choice.ultra_performance"));

@@ -1456,6 +1456,10 @@ mod tests {
     #[test]
     fn upscaler_scale_env_takes_the_choice_names() {
         assert_eq!(
+            scale_from_env(" Ultra Quality "),
+            Some(("Ultra Quality".to_owned(), 1.0 / 1.3))
+        );
+        assert_eq!(
             scale_from_env("quality"),
             Some(("quality".to_owned(), 2.0 / 3.0))
         );
@@ -1468,5 +1472,18 @@ mod tests {
         assert_eq!(scale_from_env("0.75"), Some(("0.75".to_owned(), 0.75)));
         assert_eq!(scale_from_env("0.2"), None);
         assert_eq!(scale_from_env("junk"), None);
+    }
+
+    #[test]
+    fn upscaler_mode_parses_ultra_quality_by_name() {
+        let s = SETTINGS
+            .iter()
+            .find(|s| s.target == Target::UpscalerScale)
+            .expect("upscaler_mode setting exists");
+        let pick = parse(s, "Ultra Quality")
+            .flatten()
+            .expect("ultra quality is a choice");
+        assert_eq!(s.choices[pick].text, "ultra quality");
+        assert!((s.choices[pick].value - 1.0 / 1.3).abs() < 1e-12);
     }
 }

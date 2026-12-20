@@ -270,6 +270,11 @@ pub fn answers() -> bool {
 /// of the title's grid ([`GRID`]) that is not past the output's.
 pub fn render_size(width: i32, height: i32) -> (i32, i32) {
     let scale = f64::from(f32::from_bits(taken() as u32));
+    render_size_for(width, height, scale)
+}
+
+/// [`render_size`] for a scale, without reading the state of the run.
+fn render_size_for(width: i32, height: i32, scale: f64) -> (i32, i32) {
     let side = |output: i32| {
         let lines = (f64::from(output) * scale / f64::from(GRID) + 0.5).floor() as i32;
         lines.min(output / GRID).max(1) * GRID
@@ -606,4 +611,33 @@ pub(crate) fn report(frames: f64) {
 /// keeps no such figure here, so the bias stays at nothing.)
 pub(crate) fn render_ratio() -> Option<f32> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GRID, render_size_for};
+
+    #[test]
+    fn ultra_quality_renders_at_one_over_one_point_three_on_the_16_pixel_grid() {
+        let scale = f64::from((1.0 / 1.3) as f32);
+        assert_eq!(render_size_for(1920, 1080, scale), (1472, 832));
+        assert_eq!(render_size_for(2560, 1440, scale), (1968, 1104));
+        assert_eq!(render_size_for(3840, 2160, scale), (2960, 1664));
+    }
+
+    #[test]
+    fn render_size_rounds_to_the_nearest_multiple_of_16_without_changing_other_presets() {
+        for scale in [1.0, 1.0 / 1.3, 2.0 / 3.0, 0.58, 0.5, 1.0 / 3.0] {
+            let (width, height) = render_size_for(3840, 2160, scale);
+            assert_eq!(width % GRID, 0, "width for {scale}");
+            assert_eq!(height % GRID, 0, "height for {scale}");
+        }
+        // The existing path never goes past the output's 16-pixel grid: 1080 -> 1072.
+        assert_eq!(render_size_for(1920, 1080, 1.0), (1920, 1072));
+        assert_eq!(render_size_for(1920, 1080, 2.0 / 3.0), (1280, 720));
+        assert_eq!(render_size_for(1920, 1080, 0.58), (1120, 624));
+        assert_eq!(render_size_for(1920, 1080, 0.5), (960, 544));
+        assert_eq!(render_size_for(1920, 1080, 1.0 / 3.0), (640, 368));
+        assert_eq!(render_size_for(1920, 1080, 0.75), (1440, 816));
+    }
 }
