@@ -24,7 +24,10 @@
 //! mapping not yet on a queue) or mapped. A taken chunk whose users go to none gives its piece
 //! back at once: nothing on a queue maps it. A mapped chunk with no user for [`IDLE_US`] is
 //! unmapped: a structure freed and another built in its place a frame later costs no queue
-//! operation.
+//! operation. Under card-memory pressure ([`crate::cardmem::pressure_level`] > 0), idle
+//! chunks of [`Class::Geometry`] are unmapped after [`PRESSURE_IDLE_US`] instead, oldest
+//! first and at most [`PRESSURE_BATCH_BYTES`] per [`send`]; the other classes keep
+//! [`IDLE_US`].
 //!
 //! Acceleration structures (the ray-tracing specification, "Acceleration structure memory
 //! restrictions"): "if a tile is ever mapped into an ASB and a non-ASB simultaneously ... this
@@ -87,8 +90,15 @@ const TILE: u64 = D3D12_TILED_RESOURCE_TILE_SIZE_IN_BYTES as u64;
 /// chunk was mapped.
 const IDLE_US: u64 = 30_000_000;
 
+/// How long a mapped chunk of streamed geometry stands with no user under
+/// card-memory pressure, in microseconds ([`send`]).
+const PRESSURE_IDLE_US: u64 = 500_000;
+
+/// The most bytes of idle geometry chunks one [`send`] unmaps under pressure.
+const PRESSURE_BATCH_BYTES: u64 = 32 << 20;
+
 /// What a buffer is for, for the counts.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(usize)]
 pub(crate) enum Class {
     /// The positions' pool.
@@ -146,13 +156,61 @@ pub(crate) struct Span {
     last: u32,
 }
 
-/// A chunk with memory: its users, its piece, whether its mapping was sent, and since when it
-/// has had no user (the time its last user went, in [`crate::host::now_us`]'s microseconds).
-struct Chunk {
+/// A chunk's idle state: its users, whether its mapping was sent, and since when it has had no
+/// user (the time its last user went, in [`crate::host::now_us`]'s microseconds).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ChunkState {
     users: u32,
-    tiles: crate::heaps::Tiles,
     mapped: bool,
     idle_at: Option<u64>,
+}
+
+/// What [`ChunkState::released`] leaves behind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Released {
+    /// A user is left.
+    Held,
+    /// No user is left and the chunk is mapped: idle since this time.
+    Idle(u64),
+    /// No user is left and the chunk was never mapped: its piece goes now.
+    Unmapped,
+}
+
+impl ChunkState {
+    /// A new chunk taken for a span: one user, not mapped yet.
+    fn taken() -> Self {
+        Self {
+            users: 1,
+            mapped: false,
+            idle_at: None,
+        }
+    }
+
+    /// A span uses the chunk: one user more and any idle deadline cancelled.
+    fn used(&mut self) {
+        self.users = self.users.saturating_add(1);
+        self.idle_at = None;
+    }
+
+    /// One user goes, at `now` microseconds.
+    fn released(&mut self, now: u64) -> Released {
+        self.users = self.users.saturating_sub(1);
+        if self.users > 0 {
+            return Released::Held;
+        }
+        if self.mapped {
+            self.idle_at = Some(now);
+            Released::Idle(now)
+        } else {
+            Released::Unmapped
+        }
+    }
+}
+
+/// A chunk with memory: its idle state and its piece.
+struct Chunk {
+    state: ChunkState,
+    tiles: crate::heaps::Tiles,
 }
 
 /// A buffer alive, by its id: its chunks with memory, by index. `dead`: its owner and spans are
@@ -198,8 +256,17 @@ static URGENT: AtomicBool = AtomicBool::new(false);
 
 /// Earliest `crate::host::now_us()` timestamp at which the oldest entry in
 /// `idle` becomes eligible to unmap (`u64::MAX`: `idle` is empty). Avoids
-/// locking [`SPARSE`] on every submission during the 2 s idle grace period.
+/// locking [`SPARSE`] on every submission during the idle grace period. The
+/// deadline includes the pressure-shortened geometry grace when pressure is
+/// active, and [`NEXT_GEOMETRY_US`] makes a later pressure rise wake at the
+/// shorter geometry deadline.
 static NEXT_IDLE_US: AtomicU64 = AtomicU64::new(u64::MAX);
+
+/// Earliest `crate::host::now_us()` timestamp at which a geometry chunk in
+/// `idle` went idle (`u64::MAX`: none). Used with [`PRESSURE_IDLE_US`] to wake
+/// [`send`] when pressure starts after a chunk went idle under the normal
+/// grace.
+static NEXT_GEOMETRY_US: AtomicU64 = AtomicU64::new(u64::MAX);
 
 /// The device's tiled resources tier, asked once (-1: not yet).
 static TIER: AtomicI32 = AtomicI32::new(-1);
@@ -416,8 +483,7 @@ impl Sparse {
         let entry = buffers.get_mut(&self.id)?;
         for c in first..=last {
             if let Some(k) = entry.chunks.get_mut(&c) {
-                k.users += 1;
-                k.idle_at = None;
+                k.state.used();
                 continue;
             }
             match crate::heaps::tiles(
@@ -430,10 +496,8 @@ impl Sparse {
                     entry.chunks.insert(
                         c,
                         Chunk {
-                            users: 1,
+                            state: ChunkState::taken(),
                             tiles,
-                            mapped: false,
-                            idle_at: None,
                         },
                     );
                     to_map.insert((self.id, c));
@@ -478,7 +542,7 @@ impl Drop for Sparse {
                 return;
             };
             let before = entry.chunks.len() as u64;
-            entry.chunks.retain(|_, k| k.mapped);
+            entry.chunks.retain(|_, k| k.state.mapped);
             let freed = before - entry.chunks.len() as u64;
             HELD[self.class as usize].fetch_sub(freed * self.chunk, Ordering::Relaxed);
             if entry.chunks.is_empty() {
@@ -512,6 +576,122 @@ impl Drop for Span {
     }
 }
 
+/// Whether pressure shortens streamed geometry's idle grace (`SCL_SPARSE_PRESSURE=0` turns it
+/// off).
+fn pressure_reclaim() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        crate::envshim::var("SCL_SPARSE_PRESSURE").map_or(true, |v| {
+            let v = v.trim();
+            v != "0" && !v.eq_ignore_ascii_case("off")
+        })
+    })
+}
+
+/// Whether card-memory pressure reclaims idle geometry early now.
+fn pressure_active() -> bool {
+    pressure_reclaim() && crate::cardmem::pressure_level() > 0
+}
+
+/// How long a mapped chunk of `class` stands idle before it is unmapped.
+fn idle_delay(class: Class, pressure: bool) -> u64 {
+    if pressure && class == Class::Geometry {
+        PRESSURE_IDLE_US
+    } else {
+        IDLE_US
+    }
+}
+
+/// The earliest timestamp at which [`send`] has idle work to do, from the deadlines the
+/// registry published. Under pressure the geometry deadline can be shorter than
+/// [`NEXT_IDLE_US`] when pressure rose after a chunk went idle.
+fn next_wake_us(next_idle_us: u64, next_geometry_us: u64, pressure: bool) -> u64 {
+    let mut next = next_idle_us;
+    if pressure && next_geometry_us != u64::MAX {
+        next = next.min(next_geometry_us.saturating_add(PRESSURE_IDLE_US));
+    }
+    next
+}
+
+/// What [`plan_idle`] needs to know about one idle chunk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct IdleChunk {
+    class: Class,
+    chunk_bytes: u64,
+    state: ChunkState,
+}
+
+/// One [`send`]'s idle reclamation plan.
+#[derive(Debug, PartialEq, Eq)]
+struct IdlePlan {
+    /// Idle entries to map to NULL, oldest first.
+    due: Vec<(u64, u64, u32)>,
+    /// Geometry bytes among `due` when pressure is active.
+    geometry_bytes: u64,
+    /// Earliest pressure-aware deadline among entries left idle.
+    next_idle_us: u64,
+    /// Earliest idle time among geometry entries left idle.
+    next_geometry_us: u64,
+}
+
+impl IdlePlan {
+    fn empty() -> Self {
+        Self {
+            due: Vec::new(),
+            geometry_bytes: 0,
+            next_idle_us: u64::MAX,
+            next_geometry_us: u64::MAX,
+        }
+    }
+}
+
+/// Plans one [`send`]'s idle unmaps: drops stale entries (remapped, still used, dead or
+/// missing), selects due chunks oldest first, and caps pressure-driven geometry unmaps at
+/// [`PRESSURE_BATCH_BYTES`]. The oldest geometry chunk is always selected even if it alone
+/// exceeds the cap, so an oversized chunk cannot stay wedged. Entries not yet due or over the
+/// cap stay in `idle` in order; the next deadlines describe them.
+fn plan_idle(
+    idle: &mut VecDeque<(u64, u64, u32)>,
+    now: u64,
+    pressure: bool,
+    mut look: impl FnMut(u64, u32) -> Option<IdleChunk>,
+) -> IdlePlan {
+    let mut plan = IdlePlan::empty();
+    let mut kept = VecDeque::with_capacity(idle.len());
+    let mut chosen = BTreeSet::new();
+    while let Some(item @ (at, id, c)) = idle.pop_front() {
+        let Some(chunk) = look(id, c) else {
+            continue;
+        };
+        let state = chunk.state;
+        if !state.mapped || state.users > 0 || state.idle_at != Some(at) {
+            continue;
+        }
+        let due_at = at.saturating_add(idle_delay(chunk.class, pressure));
+        let pressure_geometry = pressure && chunk.class == Class::Geometry;
+        let over_cap = pressure_geometry
+            && plan.geometry_bytes > 0
+            && plan.geometry_bytes.saturating_add(chunk.chunk_bytes) > PRESSURE_BATCH_BYTES;
+        if due_at <= now && !over_cap {
+            if !chosen.insert((id, c)) {
+                continue;
+            }
+            if pressure_geometry {
+                plan.geometry_bytes = plan.geometry_bytes.saturating_add(chunk.chunk_bytes);
+            }
+            plan.due.push(item);
+        } else {
+            if chunk.class == Class::Geometry {
+                plan.next_geometry_us = plan.next_geometry_us.min(at);
+            }
+            plan.next_idle_us = plan.next_idle_us.min(due_at);
+            kept.push_back(item);
+        }
+    }
+    *idle = kept;
+    plan
+}
+
 /// Chunks `first` to `last` of buffer `id` count a user less (under [`SPARSE`]'s lock). One
 /// left with none gives its piece back if it is not mapped (nothing on a queue maps it), else
 /// stands idle from now.
@@ -526,24 +706,27 @@ fn release(r: &mut Registry, id: u64, first: u32, last: u32) {
         return;
     };
     let now = crate::host::now_us();
+    let pressure = pressure_active();
+    let (class, chunk_bytes) = (entry.class, entry.chunk);
     for c in first..=last {
         let Some(k) = entry.chunks.get_mut(&c) else {
             continue;
         };
-        k.users = k.users.saturating_sub(1);
-        if k.users > 0 {
-            continue;
-        }
-        if k.mapped {
-            k.idle_at = Some(now);
-            idle.push_back((now, id, c));
-            if let Some(&(front_at, _, _)) = idle.front() {
-                NEXT_IDLE_US.store(front_at.saturating_add(IDLE_US), Ordering::Release);
+        match k.state.released(now) {
+            Released::Held => {}
+            Released::Idle(at) => {
+                idle.push_back((at, id, c));
+                let deadline = at.saturating_add(idle_delay(class, pressure));
+                NEXT_IDLE_US.fetch_min(deadline, Ordering::Release);
+                if class == Class::Geometry {
+                    NEXT_GEOMETRY_US.fetch_min(at, Ordering::Release);
+                }
             }
-        } else {
-            entry.chunks.remove(&c);
-            to_map.remove(&(id, c));
-            HELD[entry.class as usize].fetch_sub(entry.chunk, Ordering::Relaxed);
+            Released::Unmapped => {
+                entry.chunks.remove(&c);
+                to_map.remove(&(id, c));
+                HELD[class as usize].fetch_sub(chunk_bytes, Ordering::Relaxed);
+            }
         }
     }
 }
@@ -559,14 +742,21 @@ struct Op {
 
 /// The buffers' queue operations, ahead of the lists of the submission being prepared
 /// (`Host::submit`, under the submission lock): every taken chunk mapped; every chunk idle for
-/// [`IDLE_US`], and every mapped chunk of a buffer that ended, mapped to NULL, its piece going
-/// back once this submission has finished (and an ended buffer with it).
+/// [`IDLE_US`] ([`PRESSURE_IDLE_US`] for geometry under card-memory pressure, oldest first
+/// and at most [`PRESSURE_BATCH_BYTES`] per send), and every mapped chunk of a buffer that
+/// ended, mapped to NULL, its piece going back once this submission has finished (and an
+/// ended buffer with it).
 pub(crate) fn send(host: &crate::host::Host) {
+    let pressure = pressure_active();
     let urgent = URGENT.load(Ordering::Acquire);
     let now = if urgent {
         crate::host::now_us()
     } else {
-        let next = NEXT_IDLE_US.load(Ordering::Acquire);
+        let next = next_wake_us(
+            NEXT_IDLE_US.load(Ordering::Acquire),
+            NEXT_GEOMETRY_US.load(Ordering::Acquire),
+            pressure,
+        );
         if next == u64::MAX {
             return;
         }
@@ -599,10 +789,10 @@ pub(crate) fn send(host: &crate::host::Host) {
             let Some(k) = e.chunks.get_mut(&c) else {
                 continue;
             };
-            if k.mapped {
+            if k.state.mapped {
                 continue;
             }
-            k.mapped = true;
+            k.state.mapped = true;
             geometry |= e.class == Class::Geometry;
             geometry_any |= e.class == Class::Geometry;
             let tiles = (e.chunk / TILE) as u32;
@@ -615,19 +805,32 @@ pub(crate) fn send(host: &crate::host::Host) {
             MAPPED[e.class as usize].fetch_add(1, Ordering::Relaxed);
             MAPS[e.class as usize].fetch_add(1, Ordering::Relaxed);
         }
-        while let Some(&(at, id, c)) = idle.front() {
-            if at + IDLE_US > now {
-                break;
-            }
-            idle.pop_front();
+        let plan = {
+            let look = |id, c| {
+                let e = buffers.get(&id).filter(|e| !e.dead)?;
+                let k = e.chunks.get(&c)?;
+                Some(IdleChunk {
+                    class: e.class,
+                    chunk_bytes: e.chunk,
+                    state: k.state,
+                })
+            };
+            plan_idle(idle, now, pressure, look)
+        };
+        let IdlePlan {
+            due,
+            next_idle_us,
+            next_geometry_us,
+            ..
+        } = plan;
+        for (at, id, c) in due {
             let Some(e) = buffers.get_mut(&id).filter(|e| !e.dead) else {
                 continue;
             };
-            if !e
-                .chunks
-                .get(&c)
-                .is_some_and(|k| k.mapped && k.users == 0 && k.idle_at == Some(at))
-            {
+            let valid = e.chunks.get(&c).is_some_and(|k| {
+                k.state.mapped && k.state.users == 0 && k.state.idle_at == Some(at)
+            });
+            if !valid {
                 continue;
             }
             let Some(k) = e.chunks.remove(&c) else {
@@ -670,11 +873,8 @@ pub(crate) fn send(host: &crate::host::Host) {
             ended.push(e.resource);
         }
         URGENT.store(!to_map.is_empty() || !dead.is_empty(), Ordering::Release);
-        NEXT_IDLE_US.store(
-            idle.front()
-                .map_or(u64::MAX, |&(at, _, _)| at.saturating_add(IDLE_US)),
-            Ordering::Release,
-        );
+        NEXT_IDLE_US.store(next_idle_us, Ordering::Release);
+        NEXT_GEOMETRY_US.store(next_geometry_us, Ordering::Release);
     }
     // The copy queue writes other chunks of the pieces' buffers while the graphics queue maps
     // or unmaps theirs. D3D12's debug layer calls a mapping of a resource while another queue
@@ -682,22 +882,64 @@ pub(crate) fn send(host: &crate::host::Host) {
     // page fault on an RX 9070 XT): the graphics queue goes behind the copies sent so far
     // first. The copy queue only waits for mappings signalled before this, so neither waits
     // for the other. `SCL_TILES_AFTER_COPIES=0` leaves it out.
-    if geometry_any && (!unmaps.is_empty() || !maps.is_empty()) && tiles_after_copies() {
-        host.tiles_behind_copies();
-    }
-    if !unmaps.is_empty() {
-        host.tiles_send(true, |queue| update(queue, &mut unmaps));
-    }
-    if !maps.is_empty() {
-        host.tiles_send(false, |queue| update(queue, &mut maps));
-    }
-    if geometry {
-        host.geometry_tiles_sent();
+    let steps = tile_steps(
+        !maps.is_empty(),
+        !unmaps.is_empty(),
+        geometry,
+        geometry_any,
+        tiles_after_copies(),
+    );
+    for step in steps {
+        match step {
+            TileStep::BehindCopies => host.tiles_behind_copies(),
+            TileStep::Unmap => host.tiles_send(true, |queue| update(queue, &mut unmaps)),
+            TileStep::Map => host.tiles_send(false, |queue| update(queue, &mut maps)),
+            TileStep::GeometrySent => host.geometry_tiles_sent(),
+        }
     }
     // The buffers before their pieces: no buffer left maps a piece given back.
     if !back.is_empty() || !ended.is_empty() {
         crate::host::retire((ended, back));
     }
+}
+
+/// One queue operation of [`send`], in the order it is sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TileStep {
+    /// The graphics queue goes behind copies sent so far.
+    BehindCopies,
+    /// Unmapped chunks are mapped to NULL.
+    Unmap,
+    /// Taken chunks are mapped to their pieces.
+    Map,
+    /// The pieces' mappings' fence is signalled for the copy queue.
+    GeometrySent,
+}
+
+/// The queue operations [`send`] must run, in order. Copies already sent precede tile
+/// operations of the pieces' buffers, unmaps precede maps, and geometry's fence follows them
+/// (module comment).
+fn tile_steps(
+    maps: bool,
+    unmaps: bool,
+    geometry_mapped: bool,
+    geometry_any: bool,
+    after_copies: bool,
+) -> Vec<TileStep> {
+    let mut steps = Vec::new();
+    if geometry_any && (maps || unmaps) && after_copies {
+        steps.push(TileStep::BehindCopies);
+    }
+    if unmaps {
+        steps.push(TileStep::Unmap);
+    }
+    if maps {
+        steps.push(TileStep::Map);
+    }
+    if geometry_mapped {
+        steps.push(TileStep::GeometrySent);
+    }
+    steps
 }
 
 /// Whether the pieces' mappings go behind the copy queue's writes ([`send`]): on unless
@@ -867,6 +1109,332 @@ mod span_tests {
     fn overflowing_span_end_saturates_at_buffer_end() {
         assert_eq!(span_chunks(16, 4, 15, u64::MAX), Some((3, 3)));
         assert_eq!(span_chunks(16, 4, 8, u64::MAX), Some((2, 3)));
+    }
+}
+
+#[cfg(test)]
+mod pressure_tests {
+    use super::{
+        ChunkState, Class, IDLE_US, IdleChunk, IdlePlan, PRESSURE_BATCH_BYTES, PRESSURE_IDLE_US,
+        Released, TileStep, next_wake_us, plan_idle, tile_steps,
+    };
+    use std::collections::{BTreeMap, VecDeque};
+
+    struct Fake {
+        buffers: BTreeMap<u64, (Class, u64)>,
+        chunks: BTreeMap<(u64, u32), ChunkState>,
+    }
+
+    impl Fake {
+        fn new() -> Self {
+            Self {
+                buffers: BTreeMap::new(),
+                chunks: BTreeMap::new(),
+            }
+        }
+
+        fn add(&mut self, id: u64, class: Class, chunk_bytes: u64, c: u32, state: ChunkState) {
+            self.buffers.insert(id, (class, chunk_bytes));
+            self.chunks.insert((id, c), state);
+        }
+
+        fn set(&mut self, id: u64, c: u32, state: ChunkState) {
+            self.chunks.insert((id, c), state);
+        }
+
+        fn remove(&mut self, id: u64, c: u32) {
+            self.chunks.remove(&(id, c));
+        }
+
+        fn plan(&self, idle: &mut VecDeque<(u64, u64, u32)>, now: u64, pressure: bool) -> IdlePlan {
+            plan_idle(idle, now, pressure, |id, c| {
+                let &(class, chunk_bytes) = self.buffers.get(&id)?;
+                let &state = self.chunks.get(&(id, c))?;
+                Some(IdleChunk {
+                    class,
+                    chunk_bytes,
+                    state,
+                })
+            })
+        }
+    }
+
+    fn idle_state(mapped: bool, users: u32, idle_at: Option<u64>) -> ChunkState {
+        ChunkState {
+            users,
+            mapped,
+            idle_at,
+        }
+    }
+
+    #[test]
+    fn geometry_keeps_thirty_second_grace_without_pressure() {
+        let mut fake = Fake::new();
+        fake.add(1, Class::Geometry, 4 << 20, 0, idle_state(true, 0, Some(0)));
+        let mut idle = VecDeque::from([(0, 1, 0)]);
+        let plan = fake.plan(&mut idle, IDLE_US - 1, false);
+        assert!(
+            plan.due.is_empty(),
+            "geometry must not unmap before the normal 30 s grace"
+        );
+        assert_eq!(
+            plan.next_idle_us, IDLE_US,
+            "the next idle wake is at the normal deadline"
+        );
+        assert_eq!(
+            plan.next_geometry_us, 0,
+            "the geometry release time stays available for a pressure rise"
+        );
+        assert_eq!(idle.len(), 1, "the not-yet-due entry stays queued");
+        let plan = fake.plan(&mut idle, IDLE_US, false);
+        assert_eq!(
+            plan.due,
+            vec![(0, 1, 0)],
+            "geometry unmaps at the normal 30 s threshold"
+        );
+        assert_eq!(
+            plan.geometry_bytes, 0,
+            "without pressure geometry unmaps are not counted against the pressure batch"
+        );
+        assert_eq!(plan.next_idle_us, u64::MAX);
+        assert!(idle.is_empty(), "the reclaimed entry leaves the idle queue");
+    }
+
+    #[test]
+    fn geometry_reclaims_at_five_hundred_ms_under_pressure() {
+        assert_eq!(PRESSURE_IDLE_US, 500_000);
+        let mut fake = Fake::new();
+        fake.add(1, Class::Geometry, 4 << 20, 0, idle_state(true, 0, Some(0)));
+        let mut idle = VecDeque::from([(0, 1, 0)]);
+        let plan = fake.plan(&mut idle, PRESSURE_IDLE_US - 1, true);
+        assert!(
+            plan.due.is_empty(),
+            "geometry must not unmap before the 500 ms pressure grace"
+        );
+        assert_eq!(
+            plan.next_idle_us, PRESSURE_IDLE_US,
+            "the next wake uses the pressure deadline"
+        );
+        let plan = fake.plan(&mut idle, PRESSURE_IDLE_US, true);
+        assert_eq!(
+            plan.due,
+            vec![(0, 1, 0)],
+            "geometry unmaps at the 500 ms pressure threshold"
+        );
+        assert_eq!(plan.geometry_bytes, 4 << 20);
+        assert_eq!(plan.next_idle_us, u64::MAX);
+    }
+
+    #[test]
+    fn pressure_only_reclaims_unused_geometry_chunks() {
+        let mut fake = Fake::new();
+        fake.add(1, Class::Geometry, 4 << 20, 0, idle_state(true, 1, Some(0)));
+        fake.add(
+            2,
+            Class::Positions,
+            64 << 10,
+            0,
+            idle_state(true, 0, Some(0)),
+        );
+        fake.add(
+            3,
+            Class::Structures,
+            64 << 10,
+            0,
+            idle_state(true, 0, Some(0)),
+        );
+        let mut idle = VecDeque::from([(0, 1, 0), (0, 2, 0), (0, 3, 0)]);
+        let plan = fake.plan(&mut idle, PRESSURE_IDLE_US, true);
+        assert!(
+            plan.due.is_empty(),
+            "used geometry and ray-tracing classes must not be reclaimed early"
+        );
+        assert_eq!(
+            plan.next_geometry_us,
+            u64::MAX,
+            "used geometry is not an idle geometry candidate"
+        );
+        assert_eq!(
+            plan.next_idle_us, IDLE_US,
+            "positions and structures keep their 30 s deadline"
+        );
+        assert_eq!(
+            idle.len(),
+            2,
+            "the stale used-geometry entry is dropped while ray-tracing entries stay"
+        );
+        let plan = fake.plan(&mut idle, IDLE_US, true);
+        assert_eq!(
+            plan.due,
+            vec![(0, 2, 0), (0, 3, 0)],
+            "ray tracing still unmaps at its normal 30 s deadline"
+        );
+        assert_eq!(plan.geometry_bytes, 0);
+    }
+
+    #[test]
+    fn pressure_reclaims_oldest_geometry_first_and_caps_each_send() {
+        let mut fake = Fake::new();
+        let mut idle = VecDeque::new();
+        let chunk = 4 << 20;
+        for i in 0..10u64 {
+            let at = i * 10_000;
+            fake.add(
+                i + 1,
+                Class::Geometry,
+                chunk,
+                0,
+                idle_state(true, 0, Some(at)),
+            );
+            idle.push_back((at, i + 1, 0));
+        }
+        let now = PRESSURE_IDLE_US + 1_000_000;
+        let plan = fake.plan(&mut idle, now, true);
+        let expected: Vec<_> = (0..8u64).map(|i| (i * 10_000, i + 1, 0)).collect();
+        assert_eq!(
+            plan.due, expected,
+            "geometry chunks are selected oldest first, capped at 32 MiB per send"
+        );
+        assert_eq!(plan.geometry_bytes, PRESSURE_BATCH_BYTES);
+        assert_eq!(
+            idle.len(),
+            2,
+            "chunks past the cap stay queued for the next send"
+        );
+        assert!(
+            plan.next_idle_us <= now,
+            "the next send is due immediately while capped chunks remain"
+        );
+        for &(_, id, c) in &plan.due {
+            fake.remove(id, c);
+        }
+        let next = fake.plan(&mut idle, now + 1, true);
+        let expected_next: Vec<_> = (8..10u64).map(|i| (i * 10_000, i + 1, 0)).collect();
+        assert_eq!(
+            next.due, expected_next,
+            "the next send continues from the oldest remaining chunks"
+        );
+        assert_eq!(next.geometry_bytes, 8 << 20);
+        assert_eq!(next.next_idle_us, u64::MAX);
+    }
+
+    #[test]
+    fn new_span_cancels_old_deadline_and_release_restarts_pressure_grace() {
+        let mut state = idle_state(true, 0, Some(0));
+        state.used();
+        assert_eq!(state.users, 1);
+        assert_eq!(
+            state.idle_at, None,
+            "a new span cancels the old idle deadline"
+        );
+        let mut fake = Fake::new();
+        fake.add(5, Class::Geometry, 4 << 20, 1, state);
+        let mut idle = VecDeque::from([(0, 5, 1)]);
+        let plan = fake.plan(&mut idle, PRESSURE_IDLE_US + 1, true);
+        assert!(
+            plan.due.is_empty(),
+            "a remapped chunk must not be unmapped at its old deadline"
+        );
+        assert!(idle.is_empty(), "the stale entry is dropped");
+
+        let released_at = 2_000_000;
+        assert_eq!(state.released(released_at), Released::Idle(released_at));
+        fake.set(5, 1, state);
+        idle.push_back((released_at, 5, 1));
+        let plan = fake.plan(&mut idle, released_at + PRESSURE_IDLE_US - 1, true);
+        assert!(
+            plan.due.is_empty(),
+            "the new release starts a fresh 500 ms pressure grace"
+        );
+        assert_eq!(plan.next_idle_us, released_at + PRESSURE_IDLE_US);
+        assert_eq!(plan.next_geometry_us, released_at);
+        let plan = fake.plan(&mut idle, released_at + PRESSURE_IDLE_US, true);
+        assert_eq!(plan.due, vec![(released_at, 5, 1)]);
+    }
+
+    #[test]
+    fn held_chunk_does_not_become_idle_until_last_user_releases() {
+        let mut state = idle_state(true, 1, None);
+        state.used();
+        assert_eq!(state.users, 2);
+        assert_eq!(state.released(10), Released::Held);
+        assert_eq!(state.idle_at, None);
+        assert_eq!(state.released(20), Released::Idle(20));
+    }
+
+    #[test]
+    fn idle_chunk_is_selected_once_and_never_twice() {
+        let mut fake = Fake::new();
+        fake.add(7, Class::Geometry, 4 << 20, 0, idle_state(true, 0, Some(0)));
+        fake.add(
+            8,
+            Class::Geometry,
+            4 << 20,
+            0,
+            idle_state(true, 0, Some(2_500_000)),
+        );
+        let mut idle = VecDeque::from([(0, 7, 0), (0, 7, 0), (0, 8, 0), (2_500_000, 8, 0)]);
+        let plan = fake.plan(&mut idle, 3_000_000, true);
+        assert_eq!(
+            plan.due,
+            vec![(0, 7, 0), (2_500_000, 8, 0)],
+            "duplicate and stale entries never produce a second operation"
+        );
+        assert_eq!(
+            plan.geometry_bytes,
+            8 << 20,
+            "a duplicate does not consume the batch cap twice"
+        );
+        assert!(idle.is_empty());
+        for &(_, id, c) in &plan.due {
+            fake.remove(id, c);
+        }
+        let again = fake.plan(&mut idle, 3_000_001, true);
+        assert!(
+            again.due.is_empty(),
+            "a second send does not repeat an already reclaimed chunk"
+        );
+    }
+
+    #[test]
+    fn next_wake_uses_pressure_geometry_deadline_after_pressure_rise() {
+        assert_eq!(next_wake_us(u64::MAX, u64::MAX, true), u64::MAX);
+        assert_eq!(next_wake_us(IDLE_US, 0, false), IDLE_US);
+        assert_eq!(
+            next_wake_us(IDLE_US, 0, true),
+            PRESSURE_IDLE_US,
+            "pressure must wake at the shorter geometry deadline even if NEXT_IDLE_US is 30 s out"
+        );
+        assert_eq!(next_wake_us(100, 0, true), 100);
+        assert_eq!(next_wake_us(u64::MAX, 5, true), 5 + PRESSURE_IDLE_US);
+    }
+
+    #[test]
+    fn send_keeps_existing_copy_unmap_map_geometry_order() {
+        use TileStep::*;
+        assert_eq!(
+            tile_steps(true, true, true, true, true),
+            vec![BehindCopies, Unmap, Map, GeometrySent],
+            "copies are ordered before tile ops, unmaps before maps, geometry fence last"
+        );
+        assert_eq!(
+            tile_steps(true, false, true, true, true),
+            vec![BehindCopies, Map, GeometrySent]
+        );
+        assert_eq!(
+            tile_steps(false, true, true, true, true),
+            vec![BehindCopies, Unmap, GeometrySent]
+        );
+        assert_eq!(
+            tile_steps(true, true, false, false, true),
+            vec![Unmap, Map],
+            "ray-tracing tile operations need no copy ordering or geometry fence"
+        );
+        assert_eq!(
+            tile_steps(true, true, true, true, false),
+            vec![Unmap, Map, GeometrySent]
+        );
+        assert_eq!(tile_steps(false, false, false, false, true), vec![]);
     }
 }
 

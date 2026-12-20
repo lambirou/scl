@@ -27,6 +27,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   The worker restores its own baseline after the job; the existing AMD
   `raise_maker` path stays in place.
 
+### Changed
+- Sparse reserved-buffer reclaim under card-memory pressure: idle chunks of
+  streamed geometry are mapped to NULL after 500 ms instead of 30 s, oldest
+  first and capped at 32 MiB per submission, while used chunks and ray-tracing
+  classes keep their normal 30 s grace. `SCL_SPARSE_PRESSURE=0` restores the
+  previous behavior.
+
 ### Fixed
 - Classifier `R32_UINT` lowering now defaults to AMD only (as in SCL
   v0.7.6), with explicit `SCL_CLASSIFIER_UINT` override; this keeps the AMD
