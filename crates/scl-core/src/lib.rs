@@ -5,6 +5,8 @@
 //!   game-derived data into the source tree.
 //! * [`logging`]: one tracing setup for all binaries.
 
+#[cfg(not(windows))]
+compile_error!("SCL supports only Windows 10/11 x64");
 pub(crate) mod envshim;
 
 pub mod config;

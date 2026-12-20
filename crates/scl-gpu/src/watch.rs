@@ -1391,7 +1391,6 @@ fn hot() -> Option<std::time::Duration> {
             .and_then(|v| v.trim().parse::<f64>().ok());
         let ms = match given {
             Some(ms) => ms,
-            None if crate::host::on_wine() => 20.0,
             None => 0.0,
         };
         let keep = (ms > 0.0 && ms.is_finite())

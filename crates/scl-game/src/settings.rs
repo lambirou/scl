@@ -30,19 +30,16 @@ pub enum Target {
     /// The render size while an upscaler of ours answers the title's, as
     /// a part of the output size (`apps/scl` `fsr_render_size`).
     UpscalerScale,
-    /// The driver's low latency mode (`scl_gpu::reflex`): 0 off, 1 on,
-    /// 2 on with boost.
-    Reflex,
     /// AMD Radeon Anti-Lag 2 (`scl_gpu::antilag`): 0 off, 1 on.
     AntiLag2,
-    /// What answers the title's upscaler (`scl_gpu::dlss`): 0 the
-    /// title's own, 1 DLSS, 2 FSR.
+    /// What answers the title's upscaler (`scl_gpu::upscale`): 0 the
+    /// title's own, 2 FSR.
     Upscaler,
     /// The upscaled picture's sharpening (`scl_gpu::sharpen`): 0 off
     /// to 1.
     Sharpening,
     /// Which sharpening filter runs on upscaled output (`scl_gpu::sharpen`):
-    /// 0 RCAS, 1 CAS, 2 NIS.
+    /// 0 RCAS, 1 CAS.
     Sharpener,
     /// Live exposure brightness offset in EV (`scl_gpu::planes`): -2.0 to +2.0.
     Exposure,
@@ -50,9 +47,9 @@ pub enum Target {
     /// 0 off, 1 on.
     Borderless,
     /// The pictures frame generation makes to each of the title's frames
-    /// (`scl_gpu::dlssfg`): 0 none, 1 to 5.
+    /// (`scl_gpu::framegen`): 0 none, 1 to 3.
     FrameGeneration,
-    /// What generates them (`scl_gpu::dlssfg`): 1 DLSS, 2 FSR.
+    /// What generates them (`scl_gpu::framegen`): 2 FSR.
     FrameGenerator,
     /// The levels below the title's choice every streamed texture is asked
     /// for (`scl_gpu::cardmem` `ask_texture_drop`): 0 to 2.
@@ -79,16 +76,15 @@ impl Target {
     pub const fn layer_default(self) -> Option<&'static str> {
         match self {
             Target::Field { .. } | Target::OutputSize { .. } => None,
-            Target::Upscaler => Some("DLSS where the card has it, else FSR"),
+            Target::Upscaler => Some("FSR where the card has it"),
             Target::UpscalerScale => Some("performance"),
             Target::Sharpening => Some("off"),
             Target::Sharpener => Some("rcas"),
             Target::Exposure => Some("0.0 EV"),
             Target::Borderless => Some("as the window is (Alt+Enter switches)"),
-            Target::Reflex => Some("on"),
             Target::AntiLag2 => Some("off"),
             Target::FrameGeneration => Some("off"),
-            Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
+            Target::FrameGenerator => Some("FSR"),
             Target::TextureDetail => Some("full"),
             Target::Language => Some("English"),
             Target::FirstPerson => Some("off"),
@@ -102,7 +98,6 @@ impl Target {
         match self {
             Target::Field { .. } | Target::OutputSize { .. } => true,
             Target::UpscalerScale
-            | Target::Reflex
             | Target::AntiLag2
             | Target::Upscaler
             | Target::Sharpening
@@ -420,14 +415,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler",
         page: Page::Picture,
         label: "Upscaler",
-        about: "What upscales the picture: NVIDIA DLSS, AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1) or DittoSR (its folder dittosr beside scl.exe, or SCL_DITTOSR_PATH), in place of the title's own, which renders at two thirds of the output size (off).",
+        about: "What upscales the picture: AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the title's own, which renders at two thirds of the output size (off).",
         target: Target::Upscaler,
-        choices: &[
-            c("off", 0.0),
-            c("dlss", 1.0),
-            c("fsr", 2.0),
-            c("dittosr", 3.0),
-        ],
+        choices: &[c("off", 0.0), c("fsr", 2.0)],
         when: When::Reset,
         env: Some("SCL_UPSCALER"),
     },
@@ -435,7 +425,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler_mode",
         page: Page::Picture,
         label: "Upscaler mode",
-        about: "Render size while DLSS or FSR upscales, each side as a part of the output's: native 1 (the upscaler only smooths edges: FSR native AA, DLAA), quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels.",
+        about: "Render size while FSR upscales, each side as a part of the output's: native 1 (the upscaler only smooths edges: FSR native AA), quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels.",
         target: Target::UpscalerScale,
         choices: &[
             c("native", 1.0),
@@ -451,7 +441,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler_sharpening",
         page: Page::Picture,
         label: "Upscaler sharpening",
-        about: "Sharpening strength for FSR and DLSS. Choose the filter under Upscaler sharpener. DittoSR uses sharpness in dittosr.ini. This setting has no effect on the title's own upscaler.",
+        about: "Sharpening strength for FSR. Choose the filter under Upscaler sharpener. This setting has no effect on the title's own upscaler.",
         target: Target::Sharpening,
         choices: &[
             c("off", 0.0),
@@ -473,9 +463,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler_sharpener",
         page: Page::Picture,
         label: "Upscaler sharpener",
-        about: "Sharpening filter used on upscaled output: AMD RCAS (default), AMD CAS or NVIDIA NIS. RCAS and NIS work with DLSS and FSR; CAS requires DLSS. Switches live.",
+        about: "Sharpening filter used on upscaled output: AMD RCAS (default) or AMD CAS. Switches live.",
         target: Target::Sharpener,
-        choices: &[c("rcas", 0.0), c("cas", 1.0), c("nis", 2.0)],
+        choices: &[c("rcas", 0.0), c("cas", 1.0)],
         when: When::Now,
         env: Some("SCL_SHARPENER"),
     },
@@ -517,16 +507,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_generation",
         page: Page::Picture,
         label: "Frame generation",
-        about: "Pictures generated between the title's frames: one to five to each (2x to 6x; FSR and DittoSR make one). Needs DLSS, FSR or DittoSR upscaling.",
+        about: "Generates one intermediate frame (2x). Requires FSR upscaling.",
         target: Target::FrameGeneration,
-        choices: &[
-            c("off", 0.0),
-            c("2x", 1.0),
-            c("3x", 2.0),
-            c("4x", 3.0),
-            c("5x", 4.0),
-            c("6x", 5.0),
-        ],
+        choices: &[c("off", 0.0), c("2x", 1.0)],
         when: When::Now,
         env: Some("SCL_FRAME_GENERATION"),
     },
@@ -534,21 +517,11 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_generator",
         page: Page::Picture,
         label: "Frame generator",
-        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation, AMD FSR's, or Intel XeSS's (any card; it presents through its own swap chain, so naming it or another in its place takes effect at the next start). Each works with either upscaler.",
+        about: "What generates the pictures between the title's frames: AMD FSR frame generation (FSR 4 on the RX 9000 cards that have it, else FSR 3.1).",
         target: Target::FrameGenerator,
-        choices: &[c("dlss", 1.0), c("fsr", 2.0), c("xess", 5.0)],
+        choices: &[c("fsr", 2.0)],
         when: When::Now,
         env: Some("SCL_FRAME_GENERATOR"),
-    },
-    Setting {
-        key: "reflex",
-        page: Page::Picture,
-        label: "NVIDIA Reflex",
-        about: "The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. Boost also holds the card at its highest clock. NVIDIA cards.",
-        target: Target::Reflex,
-        choices: &[c("off", 0.0), c("on", 1.0), c("boost", 2.0)],
-        when: When::Now,
-        env: Some("SCL_REFLEX"),
     },
     Setting {
         key: "antilag2",
@@ -628,7 +601,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "scaling_mode",
         page: Page::Picture,
         label: "Render scale (title's)",
-        about: "The title's own render size as a part of the output size; while DLSS or FSR upscales its size is used instead.",
+        about: "The title's own render size as a part of the output size; while FSR upscales its size is used instead.",
         // advancedGraphics.scalingMode: frame_render_ratio_by_mode_q.
         target: field(0x594, Kind::I32),
         choices: &[
@@ -651,7 +624,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "taa",
         page: Page::Picture,
         label: "Temporal anti-aliasing",
-        about: "The title's temporal anti-aliasing: 0 turns it off, above 0 on (1 is the title's default; automatically 0 when DLSS, FSR, or DittoSR is active unless overridden here or by SCL_KEEP_GAME_TAA=1).",
+        about: "The title's temporal anti-aliasing: 0 turns it off, above 0 on (1 is the title's default; automatically 0 when FSR is active unless overridden here or by SCL_KEEP_GAME_TAA=1).",
         // graphics.taa: frame_settings_apply_sharpen_taa_fsr (> 0, == 1).
         target: field(0x4CC, Kind::I32),
         choices: &[c("0", 0.0), c("1", 1.0), c("2", 2.0)],

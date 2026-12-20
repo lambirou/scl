@@ -1,22 +1,11 @@
-//! Native mod DLL/ASI loader and MFG Unlocker loader for `scl`.
+//! Native mod DLL/ASI loader for `scl`.
 //!
-//! - `SCL_MFG_UNLOCKER=1` or `SCL_MFG_UNLOCKER_DLL=<path>`: loads MFG Unlocker (`winmm.dll`)
-//!   before the D3D12 device or Streamline initializes, unlocking DLSS Frame Generation / MFG
-//!   on RTX 30-series GPUs.
-//! - Built-in `mods\` loader: loads every `.dll` / `.asi` in `<scl-root>\mods`, `<exe-dir>\mods`,
-//!   and `%LOCALAPPDATA%\scl\mods` (deduplicated by filename). Set `SCL_NO_MODS=1` to disable.
+//! Loads every `.dll` / `.asi` in `<scl-root>\mods`, `<exe-dir>\mods`,
+//! and `%LOCALAPPDATA%\scl\mods` (deduplicated by filename). Set `SCL_NO_MODS=1` to disable.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 
-static MFG_LOADED: AtomicBool = AtomicBool::new(false);
-
-pub fn mfg_loaded() -> bool {
-    MFG_LOADED.load(Ordering::Relaxed)
-}
-
-#[cfg(windows)]
 fn load_library(path: &Path) -> Result<(), u32> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::GetLastError;
@@ -33,64 +22,6 @@ fn load_library(path: &Path) -> Result<(), u32> {
         Err(unsafe { GetLastError() })
     } else {
         Ok(())
-    }
-}
-
-#[cfg(not(windows))]
-fn load_library(_path: &Path) -> Result<(), u32> {
-    Err(0)
-}
-
-fn find_mfg_dll() -> Option<PathBuf> {
-    if let Some(explicit) = crate::envshim::var_os("SCL_MFG_UNLOCKER_DLL")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-    {
-        return Some(explicit);
-    }
-    let enabled = crate::envshim::var("SCL_MFG_UNLOCKER").is_ok_and(|v| v.trim() == "1");
-    if !enabled {
-        return None;
-    }
-    let mut candidates = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(bin_dir) = exe.parent() {
-            candidates.push(bin_dir.join("mfg").join("winmm.dll"));
-            if let Some(root) = bin_dir.parent() {
-                candidates.push(root.join("mfg").join("winmm.dll"));
-            }
-        }
-    }
-    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
-        candidates.push(local.join("scl").join("mfg").join("winmm.dll"));
-        candidates.push(local.join("darner").join("mfg").join("winmm.dll"));
-    }
-    candidates.into_iter().find(|p| p.is_file())
-}
-
-/// Loads MFG Unlocker before D3D12 / Streamline initialization when requested.
-pub fn load_mfg() {
-    let Some(dll) = find_mfg_dll() else {
-        if crate::envshim::var("SCL_MFG_UNLOCKER").is_ok_and(|v| v.trim() == "1") {
-            tracing::warn!(
-                "SCL_MFG_UNLOCKER=1 set, but winmm.dll was not found in mfg\\, %LOCALAPPDATA%\\scl\\mfg\\, or %LOCALAPPDATA%\\darner\\mfg\\"
-            );
-        }
-        return;
-    };
-    match load_library(&dll) {
-        Ok(()) => {
-            MFG_LOADED.store(true, Ordering::Relaxed);
-            tracing::info!(path = %dll.display(), "MFG Unlocker loaded (Backspace opens its menu)");
-            eprintln!(
-                "MFG Unlocker loaded ({}). Backspace opens its menu.",
-                dll.display()
-            );
-        }
-        Err(code) => {
-            tracing::warn!(path = %dll.display(), error = code, "MFG Unlocker failed to load");
-            eprintln!("MFG Unlocker did not load (Windows error {code}): running without it.");
-        }
     }
 }
 

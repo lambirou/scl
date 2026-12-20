@@ -1,6 +1,6 @@
 # SCL
 
-SCL is a compatibility layer that runs Xbox Series (Scarlett Project) titles natively on Windows, from files you supply. **scl** runs well on **AMD Radeon** cards (RX 6000, RX 7000, RX 9000), and it works on NVIDIA and Intel too.
+SCL is a compatibility layer that runs Xbox Series (Scarlett Project) titles natively on Windows, from files you supply. **scl** supports only **AMD Radeon RDNA 2 and newer cards** (RX 6000, RX 7000, RX 9000) on **Windows 10/11 x64**. Older AMD cards (RX 5000, Vega, Polaris) are not supported.
 
 **This repository contains no game files, code or assets.** You supply your own. scl is not affiliated with or endorsed by any game developer or publisher.
 
@@ -39,7 +39,7 @@ Laptops and PCs with a CPU's built-in graphics: in **Windows Settings → System
 
 Every setting says what it does under it. Options that do nothing on your card are hidden.
 
-**Frame generation:** Intel XeSS 2x by default, on every card. FSR 2x is one pick away and is then paced by AMD's own swap chain.
+**Frame generation:** AMD FSR frame generation (FSR 4 on RX 9000 cards that have it, else FSR 3.1), paced by AMD's own swap chain or scl's pacer.
 
 ---
 
@@ -53,7 +53,7 @@ Every setting says what it does under it. Options that do nothing on your card a
 | Map or pause menu stays blue (8 GB cards)                                            | Fixed in 4.6; else set `stream_budget = default` in `options.ini`                                                               |
 | FSR frame generation stutters, flickers or shows black frames                        | **Problems → Frame generation pacing → scl**, and turn off AMD Adrenalin's global Anti-Lag for scl                            |
 | "memory allocation of ... bytes failed"                                              | Set Windows' page file to "System managed" (scl needs about 11 GB)                                                             |
-| RX 5000, Vega or GTX 10 cards                                                        | Not supported: mesh shaders are needed (RX 6000 / RTX 2000 or newer)                                                            |
+| RX 5000, Vega or Polaris                                                        | Not supported: SCL requires an AMD Radeon RDNA 2 (RX 6000) or newer card on Windows 10/11 x64.                                   |
 
 **Reporting a bug:** in the launcher press **"Zip logs for a report"** (your Windows user name is taken out) and attach the zip to an [issue](https://github.com/lambirou/scl/issues), with your card, driver version, CPU, RAM and the console you play as.
 

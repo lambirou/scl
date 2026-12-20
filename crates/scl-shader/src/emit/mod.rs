@@ -144,8 +144,8 @@ pub use interphigh::{
 };
 pub use lower::{
     bvh_fences_enabled, defer_pixel_discards, heap_first_lane, heap_nonuniform_programs,
-    host_float_bits, host_is_rdna4, host_max_wave, host_nvidia, host_uses_wave32, set_host_amd,
-    set_host_max_wave, set_host_nvidia, set_host_rdna2, set_host_rdna4,
+    host_is_rdna4, host_max_wave, host_uses_wave32, set_host_max_wave, set_host_rdna2,
+    set_host_rdna4,
 };
 pub use meshexact::{MeshExact, mesh_exact, mesh_exact_setting, summary as mesh_exact_summary};
 pub use rect::rect_list_gs;
@@ -204,35 +204,13 @@ pub fn loop_report() -> bool {
     })
 }
 
-/// Whether this process runs under Wine (ntdll exports `wine_get_version`), as `scl-gpu`'s
-/// `host::on_wine` tells: the default of the translator switches measured on Windows only.
-fn on_wine() -> bool {
-    static WINE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *WINE.get_or_init(|| {
-        #[cfg(windows)]
-        {
-            use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
-            // SAFETY: plain lookups in ntdll, always loaded.
-            unsafe {
-                let ntdll = GetModuleHandleA(c"ntdll.dll".as_ptr().cast());
-                !ntdll.is_null()
-                    && GetProcAddress(ntdll, c"wine_get_version".as_ptr().cast()).is_some()
-            }
-        }
-        #[cfg(not(windows))]
-        {
-            false
-        }
-    })
-}
-
-/// A translator switch that is on by default on Windows and off under Wine (vkd3d-proton):
+/// A translator switch that is on by default on Windows:
 /// `1` turns it on, `0` off, anything else (or unset) leaves the default.
 fn windows_switch(name: &str) -> bool {
     match std::env::var(name).ok().as_deref().map(str::trim) {
         Some("1") => true,
         Some("0") => false,
-        _ => !on_wine(),
+        _ => true,
     }
 }
 
@@ -654,7 +632,7 @@ fn learned(hash: u64) -> bool {
 /// Whether the container's program is taken by the learned list ([`LEARNED_NO_LIVE_QUADS`])
 /// and by nothing else: for the translation cache, which keys this per program so that a
 /// program learned later costs only its own translation and pipelines.
-/// Whether the host device is an AMD card (`set_host_amd`, when it is made).
+/// Whether the host device is an AMD card.
 pub fn host_is_amd_now() -> bool {
     lower::host_is_amd()
 }
@@ -759,7 +737,7 @@ fn no_live_quads() -> &'static NoLiveQuads {
 
 /// `SCL_NO_LIVE_QUADS` as it comes out on this host ([`NoLiveQuads`]), for the translation
 /// cache's key and the log: `all`, a list of hashes, or nothing. The host's vendor is read
-/// at each call (`set_host_amd`, when the host device is made), not kept.
+/// at each call, not kept.
 pub fn no_live_quads_key() -> Option<String> {
     no_live_quads().key(lower::host_is_amd())
 }
@@ -1181,9 +1159,8 @@ fn emit_forms(
         }
     }
     // SCC of a mask operation joined with a scalar test behind a per-lane skip (the 32-lane
-    // trace programs), or a scalar descriptor joined there (`lower::Lower::split_join`): right
-    // once the wave takes that skip together ([`widen`]; the lowering has named the skipped
-    // blocks).
+    // trace programs): right once the wave takes that skip together ([`widen`]; the lowering
+    // has named the skipped blocks).
     let original = match original {
         Err(error @ ShaderError::Unsupported { what, .. })
             if native.stage == HwStage::Cs && what == lower::LANE_MASK =>
@@ -1197,9 +1174,7 @@ fn emit_forms(
             let again = widen_after(c, native, p, false, first);
             match again {
                 Ok(_) => again,
-                // (a descriptor joined after a per-lane skip: each lane's own, non-uniform,
-                // rather than no translation)
-                Err(_) => lower::with_split_joins(|| emit_program(c, native, p, st, io, res)),
+                Err(_) => emit_program(c, native, p, st, io, res),
             }
         }
         other => other,
@@ -1218,15 +1193,7 @@ fn emit_forms(
     let st = structure::structure(&p)?;
     let io = io::raise(&p, native)?;
     let res = resource::track(&p, &native.layout, native.stage, Some(&st))?;
-    match emit_program(c, native, &p, &st, &io, &res) {
-        // (a descriptor joined after a per-lane skip, as above: each lane's own rather than
-        // no translation)
-        Err(ShaderError::Unsupported { what, .. }) if what == lower::LANE_MASK => {
-            lower::with_split_joins(|| emit_program(c, native, &p, &st, &io, &res))
-        }
-        r => r,
-    }
-    .map(|(shader, _)| shader)
+    emit_program(c, native, &p, &st, &io, &res).map(|(shader, _)| shader)
 }
 
 #[cfg(test)]

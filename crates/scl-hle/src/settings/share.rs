@@ -1066,7 +1066,7 @@ mod tests {
     fn machine_specific_keys_and_paths_are_never_imported() {
         let text = "[scl-settings]\nversion = 1\n[layer]\nkeep_graphics_pipelines = 1\npipeline_cache_dir = E:\\pso\n\
                     [settings]\npipeline_cache_dir = default\ngamma = D:\\x\n[menu]\nstream_budget = 4000\ncard_budget = 8192\n\
-                    dlss_dll_path = C:\\a.dll\nstyle = /etc/passwd\n";
+                    custom_dll_path = C:\\a.dll\nstyle = /etc/passwd\n";
         let plan = plan(&parse(text).unwrap());
         assert_eq!(plan.count(), 0);
         assert_eq!(plan.skipped.len(), 8, "{:?}", plan.skipped);

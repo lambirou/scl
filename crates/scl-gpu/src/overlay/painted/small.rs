@@ -25,7 +25,7 @@ pub(super) fn paint(s: &Snapshot, height: u32) -> Canvas {
         (format!("{:.0}", s.fps), true, S_TEXT),
         ("fps".into(), false, S_LABEL),
     ];
-    let mut group =
+    let group =
         |parts: &mut Vec<(String, bool, [u8; 3])>, label: &str, figure: String, colour: [u8; 3]| {
             parts.push((label.to_owned(), false, S_LABEL));
             parts.push((figure, true, colour));

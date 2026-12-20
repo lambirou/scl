@@ -1366,67 +1366,35 @@ pub fn render_phases_create(blake3_hex: &str, base: usize) {
     }
 }
 
-/// `frame_game_state_ingame_tick_q` as it was.
-static INGAME_TICK: AtomicUsize = AtomicUsize::new(0);
-
-/// In place of `frame_game_state_ingame_tick_q(state)`: the driver's
-/// sleep with the start of a frame's simulation and that simulation's end
-/// (`scl_gpu::reflex`). Anti-Lag 2 is not called here but where the title's
-/// frame begins (`scl_gpu::antilag`, as SAS CNF SCL LAUNCHER has it).
-extern "system" fn ingame_ticking(state: usize) -> usize {
-    // SAFETY: the function as it was; its caller passes the state alone.
-    let original: extern "system" fn(usize) -> usize =
-        unsafe { std::mem::transmute(INGAME_TICK.load(Ordering::Acquire)) };
-    scl_hle::reflex::tick_begin();
-    let result = original(state);
-    scl_hle::reflex::tick_end();
-    result
-}
-
 /// `frame_post_frame_token` as it was.
 static POST_FRAME_TOKEN: AtomicUsize = AtomicUsize::new(0);
 
 /// In place of `frame_post_frame_token(token)`, which the render thread
-/// calls as it begins a frame: the frame takes its number
-/// (`scl_gpu::reflex`), a change of upscaler not yet taken asks for the
-/// title's frame reset (`scl_gpu::dlss` `render_frame_begins`), then
+/// calls as it begins a frame: a change of upscaler not yet taken asks for
+/// the title's frame reset (`scl_gpu::upscale` `render_frame_begins`), then
 /// the function, which posts the item the submit thread runs.
 extern "system" fn frame_token_posting(token: u64) -> u64 {
     // SAFETY: the function as it was.
     let original: extern "system" fn(u64) -> u64 =
         unsafe { std::mem::transmute(POST_FRAME_TOKEN.load(Ordering::Acquire)) };
-    scl_hle::reflex::frame_posted(token);
-    scl_hle::dlss::render_frame_begins();
+    scl_hle::upscale::render_frame_begins();
     original(token)
 }
 
-/// Detours the title's in-game tick and its render thread's posting of a
-/// frame's token item in the image at `base`, if it is a build we have them
-/// for: the driver's low latency mode then decides when a frame's
-/// simulation starts, the frame's number goes with it to its present, and
-/// the render thread's frame begin is where the upscaler asks for a frame reset
-/// (the third place, the frame heaps' flip, is a heap event's hook). Call
+/// Detours the title's render thread's posting of a frame's token item in
+/// the image at `base`, if it is a build we have it for: the render
+/// thread's frame begin is where the upscaler asks for a frame reset. Call
 /// before the title runs.
-pub fn reflex(blake3_hex: &str, base: usize) {
+pub fn upscaler_frame_hooks(blake3_hex: &str, base: usize) {
     let hooks = scl_game::hooks::hooks(blake3_hex);
-    const NO_TICK: &str = "Reflex's markers have no simulation and its sleep is not called";
     const NO_POST: &str = "no present carries its tick's frame number, and a change of upscaler waits for the next start";
-    let places = [
-        (
-            "frame_game_state_ingame_tick_q",
-            hooks.and_then(|h| h.ingame_tick),
-            ingame_ticking as *const () as usize,
-            &INGAME_TICK,
-            NO_TICK,
-        ),
-        (
-            "frame_post_frame_token",
-            hooks.and_then(|h| h.post_frame_token),
-            frame_token_posting as *const () as usize,
-            &POST_FRAME_TOKEN,
-            NO_POST,
-        ),
-    ];
+    let places = [(
+        "frame_post_frame_token",
+        hooks.and_then(|h| h.post_frame_token),
+        frame_token_posting as *const () as usize,
+        &POST_FRAME_TOKEN,
+        NO_POST,
+    )];
     for (name, function, replacement, original, without) in places {
         let Some(f) = function else {
             tracing::warn!("hook: none for this build ({name}): {without}");
@@ -1438,10 +1406,8 @@ pub fn reflex(blake3_hex: &str, base: usize) {
             scl_loader::detour(base + f.rva, f.entry, f.rip_relative, replacement, original)
         } {
             Ok(()) => {
-                tracing::debug!("hook: {name} at title+{:#x} (Reflex)", f.rva);
-                if std::ptr::eq(original, &POST_FRAME_TOKEN) {
-                    scl_hle::dlss::render_thread_hooked();
-                }
+                tracing::debug!("hook: {name} at title+{:#x} (upscaler reset)", f.rva);
+                scl_hle::upscale::render_thread_hooked();
             }
             Err(e) => tracing::warn!(
                 "hook: {name} at title+{:#x} not placed: {e}; {without}",
@@ -2029,14 +1995,14 @@ extern "system" fn upscaler_mode_picked() -> u32 {
     let picked = original();
     // SAFETY: the title's global, a byte in its mapped image.
     let caps = unsafe { (UPSCALER_CAPS.load(Ordering::Relaxed) as *const u8).read_volatile() };
-    let answered = if picked == 6 && caps & 0x40 != 0 && scl_hle::dlss::answers() {
+    let answered = if picked == 6 && caps & 0x40 != 0 && scl_hle::upscale::answers() {
         7
-    } else if picked == 7 && !scl_hle::dlss::answers() {
+    } else if picked == 7 && !scl_hle::upscale::answers() {
         6
     } else {
         picked
     };
-    scl_hle::dlss::mode_picked(picked, answered);
+    scl_hle::upscale::mode_picked(picked, answered);
     answered
 }
 
@@ -2068,7 +2034,7 @@ pub(crate) fn title_tls_block() -> usize {
 /// planes and field of view from, picked as it picks it (by the thread's
 /// flags). For frame generation (`scl_gpu::dlssfg`), which checks it
 /// against the dispatch.
-fn camera() -> Option<scl_hle::dlssfg::Camera> {
+fn camera() -> Option<scl_hle::framegen::Camera> {
     let (v, base, tls_index) = VIEWPORTS.get()?;
     let array: usize;
     // SAFETY: reads the TEB's pointer to the calling thread's TLS array.
@@ -2097,7 +2063,7 @@ fn camera() -> Option<scl_hle::dlssfg::Camera> {
         let matrix = ((record + v.camera) as *const [[f32; 4]; 4]).read_volatile();
         let [near, far, fov_degrees, aspect] =
             ((record + v.perspective) as *const [f32; 4]).read_volatile();
-        Some(scl_hle::dlssfg::Camera {
+        Some(scl_hle::framegen::Camera {
             matrix,
             near,
             far,
@@ -2117,7 +2083,7 @@ pub fn camera_source(blake3_hex: &str, base: usize) -> bool {
         return false;
     };
     let _ = VIEWPORTS.set((viewports, base, tls_index));
-    scl_hle::dlssfg::set_camera_source(camera);
+    scl_hle::framegen::set_camera_source(camera);
     true
 }
 
@@ -2132,7 +2098,7 @@ static RESET_SIZES: AtomicUsize = AtomicUsize::new(0);
 /// itself, which asks the upscaler's pick and render size, as does every
 /// callback of the reset after it.
 extern "system" fn reset_sizes() {
-    scl_hle::dlss::resetting();
+    scl_hle::upscale::resetting();
     // SAFETY: what the detour stored before this could be reached: the
     // function as it was, which takes nothing and returns nothing.
     let original: extern "system" fn() =
@@ -2164,7 +2130,7 @@ extern "system" fn fsr_render_size(
     let original: Original =
         unsafe { std::mem::transmute(FSR_RENDER_SIZE.load(Ordering::Acquire)) };
     original(fsr, width, height, out_width, out_height);
-    let (w, h) = scl_hle::dlss::render_size(out_width, out_height);
+    let (w, h) = scl_hle::upscale::render_size(out_width, out_height);
     // SAFETY: the two results the title's function has just written.
     unsafe {
         width.write(w);
@@ -2199,10 +2165,10 @@ pub fn upscaler_mode(base: usize, mode: &scl_game::hooks::UpscalerMode) -> bool 
         ),
         Err(e) => {
             println!(
-                "dlss           not used: frame_upscaler_fsr_render_size at title+{:#x} not placed: {e}",
+                "upscaler       not used: frame_upscaler_fsr_render_size at title+{:#x} not placed: {e}",
                 f.rva
             );
-            scl_hle::dlss::not_used("a hook of the title's upscaler was not placed");
+            scl_hle::upscale::not_used("a hook of the title's upscaler was not placed");
             return false;
         }
     }
@@ -2213,7 +2179,7 @@ pub fn upscaler_mode(base: usize, mode: &scl_game::hooks::UpscalerMode) -> bool 
     match unsafe { scl_loader::detour(base + f.rva, f.entry, f.rip_relative, entry, &PICK_MODE) } {
         Ok(()) => {
             tracing::debug!(
-                "hook: frame_upscaler_pick_mode at title+{:#x} (SCL_UPSCALER): the FidelityFX path, answered by DLSS or FSR",
+                "hook: frame_upscaler_pick_mode at title+{:#x} (SCL_UPSCALER): the FidelityFX path, answered by FSR",
                 f.rva
             );
             // The frame reset last: a change of the settings while the
@@ -2225,7 +2191,7 @@ pub fn upscaler_mode(base: usize, mode: &scl_game::hooks::UpscalerMode) -> bool 
                 scl_loader::detour(base + f.rva, f.entry, f.rip_relative, entry, &RESET_SIZES)
             } {
                 Ok(()) => {
-                    scl_hle::dlss::reset_hooked(base + mode.reset_request);
+                    scl_hle::upscale::reset_hooked(base + mode.reset_request);
                     tracing::debug!(
                         "hook: frame_reset_cb_output_render_size at title+{:#x} (SCL_UPSCALER): the settings' \
                          upscaler and render size taken at the title's frame reset",
@@ -2242,10 +2208,10 @@ pub fn upscaler_mode(base: usize, mode: &scl_game::hooks::UpscalerMode) -> bool 
         }
         Err(e) => {
             println!(
-                "dlss           not used: frame_upscaler_pick_mode at title+{:#x} not placed: {e}",
+                "upscaler       not used: frame_upscaler_pick_mode at title+{:#x} not placed: {e}",
                 f.rva
             );
-            scl_hle::dlss::not_used("a hook of the title's upscaler was not placed");
+            scl_hle::upscale::not_used("a hook of the title's upscaler was not placed");
             false
         }
     }

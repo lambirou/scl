@@ -10,6 +10,8 @@
 //! [`start`] reads (or creates) `uw-options.ini` in the given folder and
 //! starts the in-memory patcher, which waits for the title image to be mapped.
 #![allow(unsafe_code, clippy::all)]
+#[cfg(not(windows))]
+compile_error!("SCL supports only Windows 10/11 x64");
 mod options;
 mod patches;
 mod sys;

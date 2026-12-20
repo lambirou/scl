@@ -1345,7 +1345,6 @@ impl HostHeap {
     /// (`crate::texevents::linger_over`), and the slot is made null only
     /// then: the decision and the null are one step to every making.
     pub(crate) fn unmake_shown(&self, index: u32, handle: u64, texture: &ID3D12Resource) -> bool {
-        use windows::core::Interface;
         let _stripe = self.made_locks[(index as usize) & (MADE_STRIPES - 1)]
             .0
             .lock()

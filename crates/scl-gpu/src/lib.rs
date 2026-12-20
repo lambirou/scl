@@ -15,10 +15,10 @@
 //! share, [`console`] which console model the title sees. Planned:
 //! `present` (swap chain).
 
+#[cfg(not(windows))]
+compile_error!("SCL supports only Windows 10/11 x64");
 pub(crate) mod envshim;
 
-#[cfg(feature = "aftermath")]
-mod aftermath;
 mod allocators;
 mod amdgen;
 pub mod antilag;
@@ -38,13 +38,11 @@ mod copystat;
 mod cullfirst;
 mod detile_gpu;
 mod directslab;
-pub mod dlss;
-pub mod dlssfg;
 pub mod ffx;
 mod fgcar;
 pub mod fgrecord;
+pub mod framegen;
 pub mod framewaits;
-pub mod framewarp;
 pub mod fsr;
 mod fsrfg;
 pub mod heapfeed;
@@ -55,7 +53,6 @@ mod made;
 pub(crate) mod mip_bias;
 /// Streamed mip levels on the card, under handles (in the title's memory's place).
 pub mod mips;
-pub mod nvprofile;
 mod ownedslab;
 pub mod pager;
 /// What ends the host's render passes, counted.
@@ -66,7 +63,6 @@ pub mod passrec;
 pub mod pieces;
 mod pix;
 mod poolheap;
-pub mod rr;
 /// Diagnostics: what each host descriptor shows, and those that show a destroyed object.
 mod shows;
 /// The title's freed view slots, held back from its pool while lists in flight can name them.
@@ -79,9 +75,8 @@ pub mod sysreport;
 #[cfg(feature = "diagnostics")]
 pub mod tableslots;
 mod texheap;
+pub mod upscale;
 mod vramtrace;
-pub mod xefg;
-pub mod xess;
 /// The diagnostics build's counting allocator, for the binary to wrap its
 /// own in.
 #[cfg(feature = "diagnostics")]
@@ -90,7 +85,6 @@ pub mod cardzones;
 pub mod descriptor;
 pub mod device;
 mod draw;
-mod drivercache;
 pub mod dxgi;
 pub mod fence;
 mod fillclose;
@@ -122,7 +116,6 @@ mod primitive;
 pub mod query;
 pub mod queue;
 mod queues;
-pub mod reflex;
 pub mod regions;
 mod renderopt;
 mod residency;
@@ -144,7 +137,6 @@ mod skinstat;
 mod staging;
 mod stall;
 pub mod streamed;
-pub mod streamline;
 pub mod tablefill;
 pub mod texevents;
 #[cfg(feature = "diagnostics")]

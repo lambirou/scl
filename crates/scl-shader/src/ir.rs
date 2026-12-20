@@ -1141,8 +1141,6 @@ pub(crate) fn gone_on() -> bool {
 thread_local! {
     /// See [`stall_guard_off`].
     static STALL_GUARD_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// See [`note_still_wide`].
-    static STILL_WIDE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// See [`loops_open`].
     static LOOPS_OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// See [`gone_on`].
@@ -1153,16 +1151,12 @@ pub(crate) fn stall_guard_off() -> bool {
     STALL_GUARD_OFF.get()
 }
 
-pub(crate) fn without_stall_guard<R>(f: impl FnOnce() -> R) -> (R, bool) {
+#[cfg(test)]
+pub(crate) fn without_stall_guard<R>(f: impl FnOnce() -> R) -> R {
     let before = STALL_GUARD_OFF.replace(true);
-    let wide = STILL_WIDE.replace(false);
     let r = f();
     STALL_GUARD_OFF.set(before);
-    (r, STILL_WIDE.replace(wide))
-}
-
-pub(crate) fn note_still_wide() {
-    STILL_WIDE.set(true);
+    r
 }
 
 /// Whether [`without_skips`] leaves out the cautious half of its stall guard for the program

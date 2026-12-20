@@ -16,8 +16,8 @@ Console titles expect a 16 GB **Unified Memory Architecture (UMA)** where CPU an
 ### 2. Is Ray Tracing on by default? What resolution does `series-s` vs `series-x` run at?
 - **Ray Tracing:** **Yes!** Hardware Ray Tracing (DXR `Tier 1.1+` via `bvh.rs` / `rt.rs`) is **enabled automatically** in both `series-s` and `series-x` whenever your GPU supports hardware ray tracing.
 - **Resolution:**
-  - **`series-s.cmd`** outputs a `1920x1080` picture (upscaled via DLSS or FSR from internal render scale, e.g. 720p at Quality or 540p at Performance).
-  - **`series-x.cmd`** outputs a `3840x2160` (4K) picture (upscaled via DLSS or FSR from internal render scale, e.g. 1440p at Quality or 1080p at Performance).
+  - **`series-s.cmd`** outputs a `1920x1080` picture (upscaled via FSR from internal render scale, e.g. 720p at Quality or 540p at Performance).
+  - **`series-x.cmd`** outputs a `3840x2160` (4K) picture (upscaled via FSR from internal render scale, e.g. 1440p at Quality or 1080p at Performance).
   - When you press **`Alt + Enter`** for Borderless Fullscreen, the window stretches cleanly to fill your monitor.
 
 ---
@@ -31,28 +31,21 @@ Console titles expect a 16 GB **Unified Memory Architecture (UMA)** where CPU an
 ### 4. I don't see `series-s.cmd`, `series-x.cmd`, or `configure.cmd`!
 Two possibilities:
 1. **Windows hides file extensions by default:** Look for files simply named **`configure`**, **`series-s`**, and **`series-x`** (with gear/command icons) in your `SCL\` folder.
-2. **You downloaded only the GitHub source ZIP or standalone `scl.exe`:** GitHub only hosts the open-source `scl` code and `scl.exe` binary. You must extract the base SCL runtime folder first (which contains `configure`, `series-s`, `series-x`, `bin\dlss`, `bin\fsr`, and `bin\shader-replace`), then place the Enhanced `scl.exe` inside **`SCL\bin\`**.
+2. **You downloaded only the GitHub source ZIP or standalone `scl.exe`:** GitHub only hosts the open-source `scl` code and `scl.exe` binary. You must extract the base SCL runtime folder first (which contains `configure`, `series-s`, `series-x`, `bin\fsr`, and `bin\shader-replace`), then place the Enhanced `scl.exe` inside **`SCL\bin\`**.
 
 ---
 
-### 5. Do I still need NVIDIA Profile Inspector? Why did Profile Inspector not stop my crashes?
-- **With Enhanced `scl.exe`:** **No** — just run `& "C:\path\to\SCL\bin\scl.exe" nv-profile --mb 2048` (or `1024` on 8 GB GPUs) once from an **Administrator PowerShell**.
-- **Why manual Profile Inspector failed for many people:** Early guides copied from older builds told users to add `victory.exe` in step 10 instead of **`scl.exe`**! Because the executable is named **`scl.exe`**, adding `victory.exe` leaves `scl.exe` at the default 512 MiB heap (our startup `[advisor]` warns you if `scl.exe` is still at 512 MiB).
-- **Manual NVIDIA Profile Inspector steps (if using stock `scl.exe`):**
-  1. Open `nvidiaProfileInspector.exe`, click **Create new profile** (sun/star icon), name it `scl`.
-  2. Enable the **Show unknown settings** filter icon (top bar) so hidden driver hex keys appear.
-  3. Find **`0x001ABC0F`** and set it to **`0x80000000`** (2 GB, for 12 GB+ GPUs) or **`0x40000000`** (1 GB, for 8–10 GB GPUs).
-  4. Click **Add application to current profile** and select **`SCL\bin\scl.exe`** *(NOT `victory.exe`!)*.
-  5. Click **Apply changes** (top right).
+### 5. Do I need a GPU vendor profile tool?
+- **No.** SCL supports only **AMD Radeon RDNA 2 or newer cards on Windows 10/11 x64**. Older AMD cards (RX 5000, Vega, Polaris) are not supported.
 
 ---
 
-### 6. Why does my game crash after 5–10 minutes on an 8 GB GPU (e.g., RTX 3070 Laptop / 4060), or have random frame drops while driving?
+### 6. Why does my game crash after 5–10 minutes on an 8 GB GPU (e.g., RX 6600 / 7600), or have random frame drops while driving?
 - **Crashes after 5–10 minutes:**
-  1. Verify the NVIDIA shader heap (`0x001ABC0F`) is actually applied to **`scl.exe`** (`& "C:\path\to\SCL\bin\scl.exe" nv-profile` should say `1024 MiB` or `2048 MiB`, not `512 MiB`).
-  2. Open `SCL\options.ini` and set **`stream_budget = 2000`** (or `2200`) so streamed textures don't exceed 8 GB VRAM as you drive across the map.
-  3. Press **`F10`** in-game and set **Texture Detail** to **`-1`** if VRAM still hits 100%.
-  4. On 16 GB RAM PCs, make sure your Windows **Pagefile (Virtual Memory)** is enabled on an SSD (System Managed or 16–32 GB).
+  1. Open `SCL\options.ini` and set **`stream_budget = 2000`** (or `2200`) so streamed textures don't exceed 8 GB VRAM as you drive across the map.
+  2. Press **`F10`** in-game and set **Texture Detail** to **`-1`** if VRAM still hits 100%.
+  3. On 16 GB RAM PCs, make sure your Windows **Pagefile (Virtual Memory)** is enabled on an SSD (System Managed or 16–32 GB).
+  4. Update the AMD Adrenalin driver and delete `SCL\cache` after the update.
 - **Stutters / frame drops in new areas:**
   - Ensure the game and `SCL\cache` are on an **NVMe SSD** (not an HDD).
   - After updating GPU drivers, delete `SCL\cache` once so pipelines rebuild cleanly for the new driver.

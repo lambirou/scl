@@ -3,6 +3,8 @@
 //! Every command reads the user's own files and writes only to stdout or to
 //! the user's cache directory (outside the repository).
 
+#[cfg(not(windows))]
+compile_error!("SCL supports only Windows 10/11 x64");
 mod envshim;
 
 mod advisor;
@@ -14,8 +16,6 @@ mod hooks;
 mod inspect;
 mod mips;
 mod mods;
-#[cfg(windows)]
-mod nvprofile;
 mod pieces;
 mod run;
 mod shader;
@@ -205,24 +205,6 @@ enum Command {
     /// Bundle the latest logs and settings into a `.zip` with the Windows
     /// username stripped out for safe bug reports.
     ZipLogs,
-    /// Inspect or set NVIDIA's shader heap (driver setting `0x001ABC0F`) to
-    /// 1024 or 2048 MiB to prevent `0x887A0005` Device Lost crashes.
-    #[cfg(windows)]
-    NvProfile {
-        /// Set the shader heap to 1024 or 2048 MiB (requires Administrator).
-        #[arg(long, value_name = "MB")]
-        mb: Option<u32>,
-        /// Remove the "SCL (shader heap)" profile (requires Administrator).
-        #[arg(long)]
-        remove: bool,
-        /// Extra executable names to include alongside `scl.exe`.
-        #[arg(long = "exe", value_name = "EXE")]
-        exes: Vec<String>,
-    },
-    /// Put NVIDIA's shader heap setting into this program's driver profile
-    /// (`scl-gpu` `nvprofile.rs`). Exit code 0 set, 1 failed, 2 needs
-    /// administrator rights, 3 nothing to do here.
-    Nvprofile,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -299,7 +281,6 @@ fn main() -> Result<()> {
             run::menu_choices(&exe);
             if execute {
                 advisor::check();
-                mods::load_mfg();
                 mods::load_mods();
             }
             run::run(
@@ -315,21 +296,6 @@ fn main() -> Result<()> {
         }
         Command::Config => show_config(),
         Command::ZipLogs => ziplogs::run(),
-        #[cfg(windows)]
-        Command::NvProfile { mb, remove, exes } => {
-            let own = std::env::current_exe()
-                .ok()
-                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
-            let names = nvprofile::exe_names(own.as_deref(), &exes);
-            if remove {
-                nvprofile::remove()
-            } else if let Some(mb) = mb {
-                nvprofile::install(mb, &names)
-            } else {
-                nvprofile::status(&names)
-            }
-        }
-        Command::Nvprofile => std::process::exit(scl_hle::nvprofile::command()),
     };
     scl_core::logging::shutdown();
     result

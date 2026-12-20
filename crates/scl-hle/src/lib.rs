@@ -11,6 +11,8 @@
 //! Resolution order for every import: an implementation in [`modules`],
 //! then the host if [`HostPolicy`] allows that DLL, then `Missing`.
 
+#[cfg(not(windows))]
+compile_error!("SCL supports only Windows 10/11 x64");
 pub(crate) mod envshim;
 
 /// Asserts a struct's size and field offsets against the Xbox console ABI.
@@ -57,21 +59,17 @@ pub use scl_gpu::copyback;
 pub use scl_gpu::descriptor::translate_as_host;
 pub use scl_gpu::descriptor::view_slot_freed;
 pub use scl_gpu::descriptor::view_slot_freeing;
-pub use scl_gpu::dlss;
-pub use scl_gpu::dlssfg;
 pub use scl_gpu::fence::wait_for_change;
 pub use scl_gpu::fence::wait_on_address;
 pub use scl_gpu::ffx;
+pub use scl_gpu::framegen;
 pub use scl_gpu::fsr;
 pub use scl_gpu::heapfeed;
 pub use scl_gpu::list::thin_drain;
 pub use scl_gpu::mips;
-pub use scl_gpu::nvprofile;
 pub use scl_gpu::pager;
 pub use scl_gpu::pieces;
-pub use scl_gpu::reflex;
 pub use scl_gpu::rootsize;
-pub use scl_gpu::rr;
 pub use scl_gpu::sharpen;
 pub use scl_gpu::slotfree;
 pub use scl_gpu::streamed;
@@ -81,10 +79,9 @@ pub use scl_gpu::tablefill;
 pub use scl_gpu::tableslots;
 pub use scl_gpu::texevents;
 pub use scl_gpu::title_wc_heap;
+pub use scl_gpu::upscale;
 pub use scl_gpu::wcdemand;
 pub use scl_gpu::wcheap;
-pub use scl_gpu::xefg;
-pub use scl_gpu::xess;
 
 use scl_loader::{ImportResolver, Provenance, Resolution};
 use scl_pe::ImportSymbol;

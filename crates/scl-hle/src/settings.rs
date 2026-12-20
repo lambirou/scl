@@ -79,9 +79,9 @@ impl Opt {
             }
             When::Reset
                 if matches!(self.def.target, Target::Upscaler | Target::UpscalerScale)
-                    && !scl_gpu::dlss::live() =>
+                    && !scl_gpu::upscale::live() =>
             {
-                When::Start("neither DLSS nor FSR is there, or no hook of the title's frame reset")
+                When::Start("FSR is not there, or no hook of the title's frame reset")
             }
             w => w,
         }
@@ -98,7 +98,7 @@ impl Opt {
             Some(i) => self.def.choices[i].text.to_owned(),
             None if let Some(ours) = self.def.target.layer_default() => format!("default ({ours})"),
             None if self.def.key == "taa"
-                && scl_gpu::dlss::external_active()
+                && scl_gpu::upscale::external_active()
                 && !keep_game_taa() =>
             {
                 "default (0)".to_owned()
@@ -118,14 +118,14 @@ impl Opt {
                 let default_word = scl_core::i18n::text("menu.value.default");
                 let ours_label = match self.def.target {
                     Target::Upscaler | Target::FrameGenerator => {
-                        scl_core::i18n::text("menu.default.dlss_or_fsr").to_owned()
+                        scl_core::i18n::text("menu.default.fsr").to_owned()
                     }
                     _ => display_choice(self.def.target, ours),
                 };
                 format!("{default_word} ({ours_label})")
             }
             None if self.def.key == "taa"
-                && scl_gpu::dlss::external_active()
+                && scl_gpu::upscale::external_active()
                 && !keep_game_taa() =>
             {
                 format!("{} (0)", scl_core::i18n::text("menu.value.default"))
@@ -194,7 +194,7 @@ pub(crate) fn set_menu_open_for_test(open: bool) {
 }
 
 /// Opt-in (`SCL_KEEP_GAME_TAA=1`) to keep the title's own TAA pass enabled
-/// when DLSS, FSR, or DittoSR is active instead of bypassing it.
+/// when FSR is active instead of bypassing it.
 fn keep_game_taa() -> bool {
     static KEEP: OnceLock<bool> = OnceLock::new();
     *KEEP.get_or_init(|| {
@@ -298,14 +298,20 @@ fn env(s: &Setting) -> Option<(String, f64)> {
             .map(f64::from),
         // One of the option's own values, by its text, or its number; off
         // (`off` or `0`) also leaves the title's upscaler unhooked
-        // (`scl_gpu::dlss::wanted`).
-        Target::Upscaler | Target::FrameGenerator => match text.trim() {
+        // (`scl_gpu::upscale::wanted`).
+        Target::Upscaler => match text.trim() {
             "0" if s.target == Target::Upscaler => Some(0.0),
-            "1" => Some(1.0),
+            "2" => Some(2.0),
+            t => s
+                .choices
+                .iter()
+                .find(|c| c.text.eq_ignore_ascii_case(t))
+                .map(|c| c.value),
+        },
+        Target::FrameGenerator => match text.trim() {
             "2" => Some(2.0),
             "3" => Some(3.0),
-            "4" if s.target == Target::FrameGenerator => Some(4.0),
-            "5" if s.target == Target::FrameGenerator => Some(5.0),
+            "4" => Some(4.0),
             t => s
                 .choices
                 .iter()
@@ -320,7 +326,6 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         Target::Sharpener => match text.trim().to_ascii_lowercase().as_str() {
             "0" | "rcas" => Some(0.0),
             "1" | "cas" => Some(1.0),
-            "2" | "nis" => Some(2.0),
             _ => None,
         },
         Target::Borderless => match text.trim() {
@@ -336,12 +341,6 @@ fn env(s: &Setting) -> Option<(String, f64)> {
             t if t.eq_ignore_ascii_case("off") => Some(0.0),
             t => t.parse::<f64>().ok().filter(|v| (-2.0..=2.0).contains(v)),
         },
-        // One of the option's own values, by its text.
-        Target::Reflex => s
-            .choices
-            .iter()
-            .find(|c| c.text.eq_ignore_ascii_case(text.trim()))
-            .map(|c| c.value),
         // Also the switch's old numbers, which the documented variable
         // takes: 0 off, 1 on.
         Target::AntiLag2 => match text.trim() {
@@ -354,14 +353,10 @@ fn env(s: &Setting) -> Option<(String, f64)> {
                 .map(|c| c.value),
         },
         // The same, or the variable's numbers: 0 none, 1 or 2 one picture
-        // to each frame, 3 two, 4 three, 5 four, 6 five.
+        // to each frame, 3 two, 4 three.
         Target::FrameGeneration => match text.trim() {
             "0" => Some(0.0),
             "1" | "2" => Some(1.0),
-            "3" => Some(2.0),
-            "4" => Some(3.0),
-            "5" => Some(4.0),
-            "6" => Some(5.0),
             t => s
                 .choices
                 .iter()
@@ -416,24 +411,18 @@ fn env(s: &Setting) -> Option<(String, f64)> {
 /// Gives the layer the value of one of its own options that takes effect
 /// while the title runs (`None`: its default); nothing for the others.
 fn ours(target: Target, value: Option<f64>) {
-    use scl_gpu::reflex::{self, Mode};
     match target {
-        Target::Reflex => reflex::set(match value {
-            Some(0.0) => Mode::Off,
-            Some(2.0) => Mode::Boost,
-            _ => Mode::On,
-        }),
         Target::AntiLag2 => scl_gpu::antilag::set(value == Some(1.0)),
         Target::FrameGeneration => {
-            scl_gpu::dlssfg::ask(value.unwrap_or(0.0) as u32);
+            scl_gpu::framegen::ask(value.unwrap_or(0.0) as u32);
         }
-        Target::Upscaler => scl_gpu::dlss::ask_upscaler(value.map(|v| v as u32)),
-        Target::UpscalerScale => scl_gpu::dlss::ask_scale(value.unwrap_or(0.5)),
+        Target::Upscaler => scl_gpu::upscale::ask_upscaler(value.map(|v| v as u32)),
+        Target::UpscalerScale => scl_gpu::upscale::ask_scale(value.unwrap_or(0.5)),
         Target::Sharpening => scl_gpu::sharpen::ask(value.unwrap_or(0.0)),
         Target::Sharpener => scl_gpu::sharpen::ask_mode(value.unwrap_or(0.0) as u32),
         Target::Exposure => scl_gpu::planes::ask_exposure(value.unwrap_or(0.0)),
         Target::Borderless => scl_gpu::ask_borderless(value.map(|v| v >= 0.5)),
-        Target::FrameGenerator => scl_gpu::dlssfg::ask_generator(value.map(|v| v as u32)),
+        Target::FrameGenerator => scl_gpu::framegen::ask_generator(value.map(|v| v as u32)),
         Target::TextureDetail => scl_gpu::cardmem::ask_texture_drop(value.unwrap_or(0.0) as u32),
         Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
         // Read once, at the first translation: a change takes effect at the next start.
@@ -480,7 +469,6 @@ fn display_choice(target: Target, text: &str) -> String {
         "balanced" => Some("menu.choice.balanced"),
         "performance" => Some("menu.choice.performance"),
         "ultra performance" => Some("menu.choice.ultra_performance"),
-        "boost" => Some("menu.choice.boost"),
         "full" => Some("menu.choice.full"),
         "1 level down" => Some("menu.choice.1_level_down"),
         "2 levels down" => Some("menu.choice.2_levels_down"),
@@ -494,15 +482,14 @@ fn display_choice(target: Target, text: &str) -> String {
 /// for the menu, empty with nothing to say.
 fn ours_status(target: Target) -> String {
     match target {
-        Target::Reflex => scl_gpu::reflex::status(),
         Target::AntiLag2 => scl_gpu::antilag::menu_status(),
-        Target::FrameGeneration => scl_gpu::dlssfg::status(),
-        Target::Upscaler | Target::UpscalerScale => scl_gpu::dlss::status(),
+        Target::FrameGeneration => scl_gpu::framegen::status(),
+        Target::Upscaler | Target::UpscalerScale => scl_gpu::upscale::status(),
         Target::Sharpening => scl_gpu::sharpen::status(),
         Target::Sharpener => scl_gpu::sharpen::status(),
         Target::Exposure => scl_gpu::planes::exposure_status(),
         Target::Borderless => scl_gpu::borderless_status(),
-        Target::FrameGenerator => scl_gpu::dlssfg::status(),
+        Target::FrameGenerator => scl_gpu::framegen::status(),
         Target::TextureDetail => scl_gpu::cardmem::texture_drop_status(),
         Target::Language
         | Target::FirstPerson
@@ -512,7 +499,7 @@ fn ours_status(target: Target) -> String {
     }
 }
 
-pub use extra::{set_by_menu, shader_heap_is};
+pub use extra::set_by_menu;
 
 /// The menu's own file beside the settings file (`menu::menu_file`).
 fn menu_path(settings: &Path) -> PathBuf {
@@ -1018,7 +1005,6 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
                 read(block, height_at, Kind::U32) as u32,
             )),
             Target::UpscalerScale
-            | Target::Reflex
             | Target::AntiLag2
             | Target::Upscaler
             | Target::Sharpening
@@ -1068,7 +1054,6 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
                 }
             }
             Target::UpscalerScale
-            | Target::Reflex
             | Target::AntiLag2
             | Target::Upscaler
             | Target::Sharpening
@@ -1143,7 +1128,7 @@ pub unsafe fn applying(block: *mut u8) {
     let Some(s) = guard.as_mut() else { return };
     let first = !s.applied;
     s.applied = true;
-    let external_upscaler = scl_gpu::dlss::external_active();
+    let external_upscaler = scl_gpu::upscale::external_active();
     let keep_taa = keep_game_taa();
     let mut ours = Vec::new();
     for o in &mut s.opts {
@@ -1248,7 +1233,7 @@ pub unsafe fn asking(manager: usize) {
         std::ptr::copy_nonoverlapping((manager + m.current_at) as *const u8, block, BLOCK_SIZE)
     };
     let mut given = Vec::new();
-    let external_upscaler = scl_gpu::dlss::external_active();
+    let external_upscaler = scl_gpu::upscale::external_active();
     let keep_taa = keep_game_taa();
     let mut live_frame_rate: Option<Option<u32>> = None;
     for o in &mut s.opts {
@@ -1328,7 +1313,7 @@ mod tests {
 
     #[test]
     fn taa_bypass_follows_external_upscaler_and_explicit_overrides() {
-        // Default TAA is bypassed to 0 when an external upscaler (DLSS/FSR/DittoSR) is active.
+        // Default TAA is bypassed to 0 when an external FSR upscaler is active.
         assert_eq!(effective_block_value("taa", None, true, false), Some(0.0));
         // Title's own upscaler leaves TAA untouched so the title's default (1) applies.
         assert_eq!(effective_block_value("taa", None, false, false), None);
@@ -1445,7 +1430,7 @@ mod tests {
         assert_eq!(parse(s, "on"), Some(Some(1)));
         assert_eq!(parse(s, "0"), Some(Some(0)));
         assert_eq!(parse(s, "1"), Some(Some(1)));
-        assert_eq!(parse(s, "boost"), None);
+        assert_eq!(parse(s, "other"), None);
     }
 
     /// `upscaler_mode` read from a variable of its own, so no other test

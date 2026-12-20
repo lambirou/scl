@@ -302,7 +302,6 @@ pub(crate) extern "system" fn wait(
         crate::host::tick();
         crate::cardmem::pressure_tick(frame);
         crate::stall::start();
-        crate::reflex::submit_begin();
         // Before the title reads its controls for the frame: AMD's
         // Anti-Lag 2 may hold it back here.
         #[cfg(windows)]

@@ -726,7 +726,7 @@ pub(crate) fn report(frames: f64) {
     let resumed = per_frame(drain(|c| &c.resumed));
     let by_draws: [f64; 5] = std::array::from_fn(|i| per_frame(drain(|c| &c.by_draws[i])));
     tracing::debug!(
-        "  render passes on the host (vkd3d-proton's rules, from every call on a host list): {draws:.0} draws in \
+        "  render passes on the host (from every call on a host list): {draws:.0} draws in \
          {opened:.0} passes a frame, {:.1} draws a pass; passes of 1 draw {:.0}, of 2 to 3 {:.0}, of 4 to 15 {:.0}, \
          of 16 to 63 {:.0}, of 64 and more {:.0}; begun again after a suspension {resumed:.0}; target sets naming \
          the bound targets (no end) {:.0}; no-op Barrier calls {:.0}; indirect executions of a signature not ours \

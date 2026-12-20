@@ -55,7 +55,7 @@ pub(crate) fn wanted() -> bool {
             tracing::info!("hudless: SCL_FG_HUDLESS=0, interface capture off");
         }
     }
-    !OFF.load(Ordering::Relaxed) && crate::dlssfg::generated_each() != 0
+    !OFF.load(Ordering::Relaxed) && crate::framegen::generated_each() != 0
 }
 
 /// The host textures of the last presents (their addresses): the textures
@@ -287,7 +287,7 @@ fn hudless_texture(target: &ID3D12Resource, id: u64) -> Option<ID3D12Resource> {
         ours.Alignment = 0;
         // Textures a lease still holds stay alive in the lists that keep them.
         let textures = (0..HUD_RING)
-            .map(|_| crate::dlssfg::texture(&ours, D3D12_RESOURCE_STATE_COPY_DEST))
+            .map(|_| crate::framegen::texture(&ours, D3D12_RESOURCE_STATE_COPY_DEST))
             .collect::<Option<Vec<_>>>()?;
         let textures: [ID3D12Resource; HUD_RING] = textures.try_into().ok()?;
         *slot = Some(HudlessTextures {

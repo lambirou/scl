@@ -526,7 +526,6 @@ fn visit_shaders<'a>(bytes: &'a [u8], mut visit: impl FnMut(blake3::Hash, &'a [u
     }
     let mut at = Reader(&bytes[SHADERS_TAG.len()..]);
     let mut whole = SHADERS_TAG.len();
-    let mut slices: Vec<&[u8]> = Vec::new();
     while let Some(container) = at.u32().and_then(|len| at.bytes(len as usize)) {
         whole += 4 + container.len();
         visit(blake3::hash(container), container);
@@ -1030,7 +1029,7 @@ mod tests {
     #[test]
     #[ignore = "offline: SCL_LIST_BENCH_DIR is a private, populated pipeline cache"]
     fn dump_translations_for_an_amd_host() {
-        use scl_shader::emit::{set_host_amd, set_host_max_wave, set_host_rdna2, translate};
+        use scl_shader::emit::{set_host_max_wave, set_host_rdna2, translate};
         let (Some(dir), Some(out)) = (
             crate::envshim::var_os("SCL_LIST_BENCH_DIR"),
             crate::envshim::var_os("SCL_DUMP_OUT"),
@@ -1039,7 +1038,6 @@ mod tests {
         };
         let (dir, out) = (std::path::PathBuf::from(dir), std::path::PathBuf::from(out));
         std::fs::create_dir_all(&out).unwrap();
-        set_host_amd(true);
         // SCL_DUMP_RDNA2=1 translates as on an RX 6000 (RDNA 2: its heap-index and view forms), to
         // compile them for gfx1030 where no such card is at hand.
         let rdna2 = crate::envshim::var_os("SCL_DUMP_RDNA2").is_some();

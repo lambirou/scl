@@ -1,7 +1,7 @@
-//! Sharpening of the upscaled picture, selectable live via [`ask_mode`].
-//! DLSS uses AMD FidelityFX RCAS (default), AMD FidelityFX CAS or NVIDIA NIS.
-//! FSR keeps its built-in RCAS unless NIS is selected and ready. The title's
-//! own upscaler is unchanged.
+//! Sharpening of the upscaled picture, selectable live via [`ask_mode`]:
+//! AMD FidelityFX RCAS (default) or AMD FidelityFX CAS. FSR keeps its
+//! built-in RCAS unless one of them is selected and ready. The title's own
+//! upscaler is unchanged.
 //!
 //! # HDR-safe math (`SHARPEN_HDR`)
 //!
@@ -40,15 +40,12 @@ pub enum Mode {
     Rcas = 0,
     /// AMD FidelityFX CAS: 3x3 contrast-adaptive micro-contrast sharpening.
     Cas = 1,
-    /// NVIDIA Image Scaling, sharpening only.
-    Nis = 2,
 }
 
 impl Mode {
     fn from_u32(v: u32) -> Self {
         match v {
             1 => Self::Cas,
-            2 => Self::Nis,
             _ => Self::Rcas,
         }
     }
@@ -57,7 +54,6 @@ impl Mode {
         match self {
             Self::Rcas => "AMD RCAS",
             Self::Cas => "AMD CAS",
-            Self::Nis => "NVIDIA NIS",
         }
     }
 
@@ -112,8 +108,8 @@ pub fn strength() -> f32 {
     f32::from_bits(ASKED.load(Relaxed))
 }
 
-/// Selects the sharpening filter used on upscaled output (`0` = RCAS, `1` = CAS, `2` = NIS);
-/// taken at the next dispatch.
+/// Selects the sharpening filter used on upscaled output (`0` = RCAS,
+/// `1` = CAS); taken at the next dispatch.
 pub fn ask_mode(mode: u32) {
     MODE.store(Mode::from_u32(mode) as u32, Relaxed);
 }
@@ -165,7 +161,7 @@ const VIEWS: u32 = 64;
 const FIRST: [u32; 6] = [0; 6];
 
 /// Why the pass was given up for the run.
-static GIVEN_UP: [OnceLock<String>; 3] = [const { OnceLock::new() }; 3];
+static GIVEN_UP: [OnceLock<String>; 2] = [const { OnceLock::new() }; 2];
 /// The frame of the last external sharpening request (0: none yet)
 /// and whether it was linear HDR.
 static LAST_REQUEST: AtomicU64 = AtomicU64::new(0);
@@ -194,109 +190,6 @@ struct Params {
 
 const CONSTANTS: u32 = (size_of::<Params>() / 4) as u32;
 const _: () = assert!(CONSTANTS == 4);
-
-// NVIDIA Image Scaling SDK 1.0.3 (MIT, nis/LICENSE.txt), sharpen only.
-// Each 32x32 tile is shared by four wave32 or two wave64 groups of lanes.
-const NIS_BLOCK: u32 = 32;
-const NIS_THREADS: u32 = 128;
-const NIS_MAIN: &str = include_str!("nis/NIS_Main.hlsl");
-const NIS_SCALER: &str = include_str!("nis/NIS_Scaler.h");
-
-/// `NISConfig` (`NIS_Config.h`), the shader's constants in their order
-/// (read by the shader alone, from the bytes).
-#[repr(C)]
-#[derive(Clone, Copy)]
-#[allow(dead_code)]
-struct NisConfig {
-    detect_ratio: f32,
-    detect_thres: f32,
-    min_contrast_ratio: f32,
-    ratio_norm: f32,
-    contrast_boost: f32,
-    eps: f32,
-    sharp_start_y: f32,
-    sharp_scale_y: f32,
-    sharp_strength_min: f32,
-    sharp_strength_scale: f32,
-    sharp_limit_min: f32,
-    sharp_limit_scale: f32,
-    scale: [f32; 2],
-    dst_norm: [f32; 2],
-    src_norm: [f32; 2],
-    input_viewport: [u32; 4],
-    output_viewport: [u32; 4],
-    reserved: [f32; 2],
-}
-
-/// The constants' 32-bit values.
-const NIS_CONSTANTS: u32 = (size_of::<NisConfig>() / 4) as u32;
-const _: () = assert!(NIS_CONSTANTS == 28);
-
-/// `NVSharpenUpdateConfig` (`NIS_Config.h`) for the whole of a `width` x
-/// `height` texture, sharpness `sharpness`, linear HDR (`hdr`) or SDR.
-fn nis_config(sharpness: f32, width: u32, height: u32, hdr: bool) -> NisConfig {
-    let slider = sharpness.clamp(0.0, 1.0) - 0.5;
-    // Different scales below and above the middle: 0 sharpens nothing, 1
-    // not too much.
-    let (max_scale, min_scale, limit_scale) = if slider >= 0.0 {
-        (1.25, 1.25, 1.25)
-    } else {
-        (1.75, 1.0, 1.0)
-    };
-    let (detect_thres, min_contrast, max_contrast, start_y, end_y) = if hdr {
-        (32.0 / 1024.0, 1.5, 5.0, 0.3, 0.5)
-    } else {
-        (64.0 / 1024.0, 2.0, 10.0, 0.45, 0.9)
-    };
-    let (strength_min, strength_max, limit_min, limit_max) = if hdr {
-        (
-            (0.4 + slider * min_scale * 1.1f32).max(0.0),
-            2.2 + slider * max_scale * 1.8,
-            (0.10 + slider * limit_scale * 0.28f32).max(0.06),
-            0.6 + slider * limit_scale * 0.6,
-        )
-    } else {
-        (
-            (0.4 + slider * min_scale * 1.2f32).max(0.0),
-            1.6 + slider * max_scale * 1.8,
-            (0.14 + slider * limit_scale * 0.32f32).max(0.1),
-            0.5 + slider * limit_scale * 0.6,
-        )
-    };
-    let norm = [1.0 / width as f32, 1.0 / height as f32];
-    NisConfig {
-        detect_ratio: 2.0 * 1127.0 / 1024.0,
-        detect_thres,
-        min_contrast_ratio: min_contrast,
-        ratio_norm: 1.0 / (max_contrast - min_contrast),
-        contrast_boost: 1.0,
-        eps: 1.0 / 255.0,
-        sharp_start_y: start_y,
-        sharp_scale_y: 1.0 / (end_y - start_y),
-        sharp_strength_min: strength_min,
-        sharp_strength_scale: strength_max - strength_min,
-        sharp_limit_min: limit_min,
-        sharp_limit_scale: limit_max - limit_min,
-        scale: [1.0, 1.0],
-        dst_norm: norm,
-        src_norm: norm,
-        input_viewport: [0, 0, width, height],
-        output_viewport: [0, 0, width, height],
-        reserved: [0.0; 2],
-    }
-}
-
-/// The shader's source: NIS's options ahead of its main file, its header
-/// in the place the main file includes it.
-fn nis_source(hdr: bool) -> String {
-    let options = format!(
-        "#define NIS_SCALER 0\n#define NIS_VIEWPORT_SUPPORT 1\n#define NIS_HDR_MODE {}\n#define NIS_CLAMP_OUTPUT {}\n\
-         #define NIS_BLOCK_WIDTH {NIS_BLOCK}\n#define NIS_BLOCK_HEIGHT {NIS_BLOCK}\n#define NIS_THREAD_GROUP_SIZE {NIS_THREADS}\n",
-        u8::from(hdr),
-        u8::from(!hdr)
-    );
-    options + &NIS_MAIN.replacen("#include \"NIS_Scaler.h\"", NIS_SCALER, 1)
-}
 
 const SHADER_BODY: &str = r#"
 cbuffer Params : register(b0) {
@@ -521,9 +414,6 @@ void main(uint3 tid : SV_DispatchThreadID) {
 /// Only `(Mode::Rcas, true)` enables the tiled path; SDR RCAS and CAS always
 /// emit the direct shader unchanged.
 fn source(mode: Mode, hdr: bool, tile_opt_in: bool) -> String {
-    if mode == Mode::Nis {
-        return nis_source(hdr);
-    }
     format!(
         "#define SHARPEN_HDR {}\n#define SHARPEN_CAS {}\n#define SHARPEN_RCAS_TILE {}\n{SHADER_BODY}",
         u8::from(hdr),
@@ -533,7 +423,7 @@ fn source(mode: Mode, hdr: bool, tile_opt_in: bool) -> String {
 }
 
 /// What the pass records with: the heap of its views, the root signature,
-/// pipelines for `(RCAS|CAS|NIS) x (SDR|HDR)`, and our scratch texture.
+/// pipelines for `(RCAS|CAS) x (SDR|HDR)`, and our scratch texture.
 struct Pass {
     views: ID3D12DescriptorHeap,
     cpu: usize,
@@ -541,9 +431,7 @@ struct Pass {
     step: u32,
     next: AtomicU32,
     root: ID3D12RootSignature,
-    // Lazy so a sampler/signature failure affects only NIS, never RCAS replay.
-    nis_root: OnceLock<windows::core::Result<ID3D12RootSignature>>,
-    pipelines: [OnceLock<Option<ID3D12PipelineState>>; 6],
+    pipelines: [OnceLock<Option<ID3D12PipelineState>>; 4],
     copy: Mutex<Option<(ID3D12Resource, Mode)>>,
 }
 
@@ -558,7 +446,7 @@ fn pass(device: &ID3D12Device) -> Option<&'static Pass> {
     PASS.get_or_init(|| {
         Pass::new(device)
             .map_err(|e| {
-                for mode in [Mode::Rcas, Mode::Cas, Mode::Nis] {
+                for mode in [Mode::Rcas, Mode::Cas] {
                     give_up(mode, format!("its heap or root signature ({e})"));
                 }
             })
@@ -569,7 +457,7 @@ fn pass(device: &ID3D12Device) -> Option<&'static Pass> {
 
 impl Pass {
     // VKRCAS01 always uses the original four constants and no samplers.
-    fn signature(nis: bool) -> windows::core::Result<Vec<u8>> {
+    fn signature() -> windows::core::Result<Vec<u8>> {
         let range = |kind, at| D3D12_DESCRIPTOR_RANGE {
             RangeType: kind,
             NumDescriptors: 1,
@@ -583,7 +471,7 @@ impl Pass {
             range(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1),
         ];
         let params = [
-            crate::host::root_param_constants(0, if nis { NIS_CONSTANTS } else { CONSTANTS }),
+            crate::host::root_param_constants(0, CONSTANTS),
             D3D12_ROOT_PARAMETER {
                 ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
                 Anonymous: D3D12_ROOT_PARAMETER_0 {
@@ -595,24 +483,11 @@ impl Pass {
                 ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
             },
         ];
-        // s0: NIS's `samplerLinearClamp`.
-        let sampler = D3D12_STATIC_SAMPLER_DESC {
-            Filter: D3D12_FILTER_MIN_MAG_MIP_LINEAR,
-            AddressU: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
-            AddressV: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
-            AddressW: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
-            ComparisonFunc: D3D12_COMPARISON_FUNC_NEVER,
-            MaxLOD: f32::MAX,
-            ShaderRegister: 0,
-            RegisterSpace: 0,
-            ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
-            ..Default::default()
-        };
         let desc = D3D12_ROOT_SIGNATURE_DESC {
             NumParameters: params.len() as u32,
             pParameters: params.as_ptr(),
-            NumStaticSamplers: u32::from(nis),
-            pStaticSamplers: if nis { &sampler } else { std::ptr::null() },
+            NumStaticSamplers: 0,
+            pStaticSamplers: std::ptr::null(),
             Flags: D3D12_ROOT_SIGNATURE_FLAG_NONE,
         };
         // SAFETY: the description points at the live parameters and ranges;
@@ -631,7 +506,7 @@ impl Pass {
 
     fn new(device: &ID3D12Device) -> windows::core::Result<Pass> {
         let kind = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        let bytes = Self::signature(false)?;
+        let bytes = Self::signature()?;
         // SAFETY: serialized signature bytes are live; plain heap creation.
         unsafe {
             let root: ID3D12RootSignature = device.CreateRootSignature(0, &bytes)?;
@@ -649,8 +524,7 @@ impl Pass {
                 views,
                 next: AtomicU32::new(0),
                 root,
-                nis_root: OnceLock::new(),
-                pipelines: [const { OnceLock::new() }; 6],
+                pipelines: [const { OnceLock::new() }; 4],
                 copy: Mutex::new(None),
             })
         }
@@ -693,18 +567,7 @@ impl Pass {
     ) -> windows::core::Result<ID3D12PipelineState> {
         use windows::core::s;
         let code = crate::host::compile(&source(mode, hdr, tile_opt_in), s!("main"), s!("cs_5_1"))?;
-        let root = if mode == Mode::Nis {
-            self.nis_root
-                .get_or_init(|| {
-                    let bytes = Self::signature(true)?;
-                    // SAFETY: the serialized NIS signature is live through creation.
-                    unsafe { device.CreateRootSignature(0, &bytes) }
-                })
-                .as_ref()
-                .map_err(Clone::clone)?
-        } else {
-            &self.root
-        };
+        let root = &self.root;
         let pipeline = Self::pipeline_from_code(root, device, &code)?;
         Ok(pipeline)
     }
@@ -825,11 +688,8 @@ impl Pass {
 /// Whether shaders on the host can sample or load from `format` and store to it through
 /// a typed unordered access view.
 fn usable(device: &ID3D12Device, format: DXGI_FORMAT, mode: Mode) -> bool {
-    let read = if mode == Mode::Nis {
-        D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE
-    } else {
-        D3D12_FORMAT_SUPPORT1_SHADER_LOAD
-    };
+    let _ = mode;
+    let read = D3D12_FORMAT_SUPPORT1_SHADER_LOAD;
     let mut support = D3D12_FEATURE_DATA_FORMAT_SUPPORT {
         Format: format,
         ..Default::default()
@@ -846,18 +706,6 @@ fn usable(device: &ID3D12Device, format: DXGI_FORMAT, mode: Mode) -> bool {
         && support.Support1.0 & read.0 != 0
         && support.Support1.0 & D3D12_FORMAT_SUPPORT1_TYPED_UNORDERED_ACCESS_VIEW.0 != 0
         && support.Support2.0 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE.0 != 0
-}
-
-/// Prepares our scratch UAV texture for DLSS to write directly into when
-/// sharpening is active, avoiding a full-frame CopyTextureRegion and barriers
-/// on the title's output texture. Returns the scratch texture paired with the
-/// captured strength and filter mode so `record_from` always runs with the
-/// exact pipeline validated here.
-pub(crate) fn prepare_dlss_target(
-    output: *mut c_void,
-    hdr: bool,
-) -> Option<(ID3D12Resource, f32, Mode)> {
-    prepare_target(output, hdr, strength(), mode())
 }
 
 /// Validate the pass before redirecting an upscaler away from its real output.
@@ -919,28 +767,12 @@ pub(crate) fn record_from(
         strength,
         _pad: 0,
     };
-    // Validate before recording barriers or touching the list's descriptor heaps.
-    let config;
-    let nis = if mode == Mode::Nis {
-        let Some(Ok(root)) = pass.nis_root.get() else {
-            give_up(
-                mode,
-                "NIS root signature unavailable at dispatch".to_owned(),
-            );
-            return;
-        };
-        config = nis_config(strength, width, height, hdr);
-        Some((root, &config))
-    } else {
-        None
-    };
     let slot = pass.next.fetch_add(1, Relaxed) % (VIEWS / 2) * 2;
     let [src_to_srv, src_to_uav] =
         crate::barriers::around(src, FIRST, LAYOUT_UNORDERED_ACCESS, ACCESS_SHADER_RESOURCE);
     let zone_name = match mode {
-        Mode::Rcas => "layer: AMD RCAS sharpening of DLSS's picture",
-        Mode::Cas => "layer: AMD CAS sharpening of DLSS's picture",
-        Mode::Nis => "layer: NVIDIA NIS sharpening of upscaled picture",
+        Mode::Rcas => "layer: AMD RCAS sharpening of upscaled picture",
+        Mode::Cas => "layer: AMD CAS sharpening of upscaled picture",
     };
     crate::cardzones::own(list, zone_name);
     #[cfg(feature = "diagnostics")]
@@ -964,7 +796,6 @@ pub(crate) fn record_from(
             desc.Format,
             slot,
             &params,
-            nis,
         );
         crate::barriers::record_textures(l, &[src_to_uav]);
     }
@@ -989,7 +820,6 @@ impl Pass {
         format: DXGI_FORMAT,
         slot: u32,
         params: &Params,
-        nis: Option<(&ID3D12RootSignature, &NisConfig)>,
     ) {
         let cpu = |at: u32| D3D12_CPU_DESCRIPTOR_HANDLE {
             ptr: self.cpu + ((slot + at) * self.step) as usize,
@@ -1031,24 +861,9 @@ impl Pass {
                 "as sharpener's view of the upscaled picture",
             );
             list.SetDescriptorHeaps(&[Some(self.views.clone())]);
-            let (root, constants, data, block) = if let Some((root, config)) = nis {
-                (
-                    root,
-                    NIS_CONSTANTS,
-                    std::ptr::from_ref(config).cast(),
-                    NIS_BLOCK,
-                )
-            } else {
-                (
-                    &self.root,
-                    CONSTANTS,
-                    std::ptr::from_ref(params).cast(),
-                    GROUP_DIM,
-                )
-            };
-            list.SetComputeRootSignature(root);
+            list.SetComputeRootSignature(&self.root);
             list.SetPipelineState(pipeline);
-            list.SetComputeRoot32BitConstants(0, constants, data, 0);
+            list.SetComputeRoot32BitConstants(0, CONSTANTS, std::ptr::from_ref(params).cast(), 0);
             list.SetComputeRootDescriptorTable(
                 1,
                 D3D12_GPU_DESCRIPTOR_HANDLE {
@@ -1056,8 +871,8 @@ impl Pass {
                 },
             );
             list.Dispatch(
-                params.width.div_ceil(block),
-                params.height.div_ceil(block),
+                params.width.div_ceil(GROUP_DIM),
+                params.height.div_ceil(GROUP_DIM),
                 1,
             );
         }
@@ -1070,19 +885,12 @@ pub fn status() -> String {
     if strength() <= 0.0 {
         return format!("Off (filter: {}).", mode.label());
     }
-    let backend = match crate::dlss::upscaler() {
-        crate::dlss::DLSS => "DLSS",
-        crate::dlss::FSR if mode == Mode::Nis => "FSR",
-        crate::dlss::FSR => return "FSR's own sharpening (RCAS).".to_owned(),
+    match crate::upscale::upscaler() {
+        crate::upscale::FSR => {}
         _ => return "The title's own upscaler is not sharpened.".to_owned(),
-    };
+    }
     if let Some(why) = GIVEN_UP[mode as usize].get() {
-        let fallback = if backend == "FSR" {
-            " Using FSR's own RCAS."
-        } else {
-            ""
-        };
-        return format!("{} failed: {why}.{fallback}", mode.label());
+        return format!("{} failed: {why}. Using FSR's own RCAS.", mode.label());
     }
     if LAST_REQUEST.load(Relaxed) != 0 {
         let space = if HDR.load(Relaxed) {
@@ -1090,9 +898,9 @@ pub fn status() -> String {
         } else {
             "SDR"
         };
-        format!("{} on {backend}'s picture ({space}).", mode.label())
+        format!("{} on FSR's picture ({space}).", mode.label())
     } else {
-        format!("{} on {backend}'s picture.", mode.label())
+        format!("{} on FSR's picture.", mode.label())
     }
 }
 
@@ -1123,7 +931,7 @@ mod tests {
     #[test]
     fn all_sharpening_shader_variants_compile_cleanly() {
         use windows::core::s;
-        for filter in [Mode::Rcas, Mode::Cas, Mode::Nis] {
+        for filter in [Mode::Rcas, Mode::Cas] {
             for hdr in [false, true] {
                 let hlsl = source(filter, hdr, false);
                 let bytecode = crate::host::compile(&hlsl, s!("main"), s!("cs_5_1"))
@@ -1199,7 +1007,7 @@ mod tests {
             );
         }
 
-        for mode in [Mode::Rcas, Mode::Cas, Mode::Nis] {
+        for mode in [Mode::Rcas, Mode::Cas] {
             for hdr in [false, true] {
                 for opt_in in [false, true] {
                     assert_eq!(
@@ -1216,14 +1024,12 @@ mod tests {
     fn mode_and_strength_round_trip_and_clamp() {
         assert_eq!(Mode::from_u32(0), Mode::Rcas);
         assert_eq!(Mode::from_u32(1), Mode::Cas);
-        assert_eq!(Mode::from_u32(2), Mode::Nis);
+        assert_eq!(Mode::from_u32(2), Mode::Rcas);
         assert_eq!(Mode::from_u32(99), Mode::Rcas);
         assert_eq!(Mode::Rcas.index(false), 0);
         assert_eq!(Mode::Rcas.index(true), 1);
         assert_eq!(Mode::Cas.index(false), 2);
         assert_eq!(Mode::Cas.index(true), 3);
-        assert_eq!(Mode::Nis.index(false), 4);
-        assert_eq!(Mode::Nis.index(true), 5);
 
         ask(0.35);
         assert!((strength() - 0.35).abs() < 1e-6);
@@ -1251,7 +1057,7 @@ mod tests {
         ask_mode(1);
         assert_eq!(mode(), Mode::Cas);
         ask_mode(2);
-        assert_eq!(mode(), Mode::Nis);
+        assert_eq!(mode(), Mode::Rcas);
         ask_mode(0);
         assert_eq!(mode(), Mode::Rcas);
     }
@@ -1263,7 +1069,7 @@ mod tests {
         let asked = AtomicU32::new(0.2f32.to_bits());
         let recorded = Arc::new(1);
         let weak = Arc::downgrade(&recorded);
-        let cache = Mutex::new(Some((recorded.clone(), Mode::Nis)));
+        let cache = Mutex::new(Some((recorded.clone(), Mode::Cas)));
         assert!(take_disabled_copy(&asked, &cache).is_none());
         asked.store(0, Release);
         drop(take_disabled_copy(&asked, &cache));
@@ -1283,87 +1089,6 @@ mod tests {
         asked.store(0, Release);
         assert_eq!(take_disabled_copy(&asked, &cache), Some((42, Mode::Cas)));
         assert!(take_disabled_copy(&asked, &cache).is_none());
-    }
-
-    #[test]
-    fn nis_uses_full_viewports_and_sharpen_only_config() {
-        for hdr in [false, true] {
-            let cfg = nis_config(0.5, 1919, 1079, hdr);
-            assert_eq!(cfg.input_viewport, [0, 0, 1919, 1079]);
-            assert_eq!(cfg.input_viewport, cfg.output_viewport);
-            assert_eq!(cfg.scale, [1.0, 1.0]);
-            assert_eq!(cfg.src_norm, [1.0 / 1919.0, 1.0 / 1079.0]);
-            assert_eq!(cfg.src_norm, cfg.dst_norm);
-            assert_eq!(
-                cfg.detect_thres,
-                if hdr { 32.0 / 1024.0 } else { 64.0 / 1024.0 }
-            );
-            assert_eq!(cfg.sharp_strength_min, 0.4);
-            assert!(nis_config(1.0, 1, 1, hdr).sharp_strength_min > cfg.sharp_strength_min);
-            let hlsl = source(Mode::Nis, hdr, false);
-            assert_eq!(hlsl, source(Mode::Nis, hdr, true));
-            assert!(hlsl.starts_with("#define NIS_SCALER 0\n#define NIS_VIEWPORT_SUPPORT 1\n"));
-            assert!(hlsl.contains(&format!("#define NIS_HDR_MODE {}\n", u8::from(hdr))));
-            assert!(hlsl.contains(&format!("#define NIS_CLAMP_OUTPUT {}\n", u8::from(!hdr))));
-            assert!(hlsl.contains("const NVF safeY = isfinite(y) ? max(y, 0.0f) : 0.0f;"));
-            assert!(hlsl.contains("return sqrt(safeY) * kHDRCompressionFactor;"));
-            assert!(hlsl.contains("return safeY;"));
-        }
-    }
-
-    #[test]
-    fn replay_and_nis_root_layouts_are_distinct() {
-        for nis in [false, true] {
-            let bytes = Pass::signature(nis).unwrap();
-            let mut raw = std::ptr::null_mut();
-            // SAFETY: deserialize our live blob. The deserializer owns all pointers
-            // below and remains alive while its description is inspected.
-            unsafe {
-                D3D12CreateRootSignatureDeserializer(
-                    bytes.as_ptr().cast(),
-                    bytes.len(),
-                    &ID3D12RootSignatureDeserializer::IID,
-                    &mut raw,
-                )
-                .unwrap();
-                let signature = ID3D12RootSignatureDeserializer::from_raw(raw);
-                let desc = &*signature.GetRootSignatureDesc();
-                assert_eq!(desc.NumParameters, 2);
-                let constants = &*desc.pParameters;
-                assert_eq!(
-                    constants.ParameterType,
-                    D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS
-                );
-                assert_eq!(constants.Anonymous.Constants.ShaderRegister, 0);
-                assert_eq!(
-                    constants.Anonymous.Constants.Num32BitValues,
-                    if nis { 28 } else { 4 }
-                );
-                let table = &*desc.pParameters.add(1);
-                assert_eq!(
-                    table.ParameterType,
-                    D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE
-                );
-                let bindings = table.Anonymous.DescriptorTable;
-                assert_eq!(bindings.NumDescriptorRanges, 2);
-                assert_eq!(
-                    (*bindings.pDescriptorRanges).RangeType,
-                    D3D12_DESCRIPTOR_RANGE_TYPE_SRV
-                );
-                assert_eq!(
-                    (*bindings.pDescriptorRanges.add(1)).RangeType,
-                    D3D12_DESCRIPTOR_RANGE_TYPE_UAV
-                );
-                assert_eq!(desc.NumStaticSamplers, u32::from(nis));
-                if nis {
-                    let sampler = &*desc.pStaticSamplers;
-                    assert_eq!(sampler.ShaderRegister, 0);
-                    assert_eq!(sampler.Filter, D3D12_FILTER_MIN_MAG_MIP_LINEAR);
-                    assert_eq!(sampler.AddressU, D3D12_TEXTURE_ADDRESS_MODE_CLAMP);
-                    assert_eq!(sampler.AddressV, D3D12_TEXTURE_ADDRESS_MODE_CLAMP);
-                }
-            }
-        }
     }
 
     fn hlsl_sanitize(c: [f32; 3]) -> [f32; 3] {

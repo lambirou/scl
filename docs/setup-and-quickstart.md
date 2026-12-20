@@ -6,9 +6,11 @@
 
 ## 1. Prerequisites & Folder Layout
 
+SCL runs only on **Windows 10/11 x64** with an **AMD Radeon RDNA 2 or newer card** (RX 6000, RX 7000, RX 9000). Older AMD cards are not supported.
+
 To run the game, you need **two things**:
 1. **Your unpacked game folder** containing `game_scarlett_master.exe`, the `.rpf` archives (`appdata0.rpf`, `common.rpf`, `levels.rpf`, etc.), and `data\ttdb\graphics\ttdb_graphics.ttpf` (`34,411,776` bytes).
-2. **The full SCL runtime folder** (which includes `configure.cmd`, `series-s.cmd`, `series-x.cmd`, `options.ini`, `bin\dlss\`, `bin\fsr\`, `bin\shader-replace\`, and `bin\SDL3.dll`).
+2. **The full SCL runtime folder** (which includes `configure.cmd`, `series-s.cmd`, `series-x.cmd`, `options.ini`, `bin\fsr\`, `bin\shader-replace\`, and `bin\SDL3.dll`).
 
 > [!WARNING]
 > **Do not run `scl.exe` in an empty folder!**
@@ -26,12 +28,10 @@ SCL\
 ├── controls.ini          (optional — see docs/controls.example.ini)
 ├── game-dir.txt          (created by configure.cmd)
 ├── mods\                 (optional — drop .dll / .asi trainers here)
-├── mfg\                  (optional — drop MFGUnlocker winmm.dll here)
 └── bin\
     ├── scl.exe          <-- replace this with the Enhanced release binary
     ├── launch.ps1
     ├── SDL3.dll
-    ├── dlss\
     ├── fsr\
     └── shader-replace\
 ```
@@ -43,50 +43,26 @@ SCL\
 ### Step 1 — Point SCL to your game folder
 Double-click **`configure.cmd`** inside your `SCL\` folder and select your unpacked game directory (the folder containing `game_scarlett_master.exe`). This writes `game-dir.txt`.
 
-### Step 2 — Apply the NVIDIA Shader Heap Fix (NVIDIA GPUs only)
-By default, NVIDIA's D3D12 driver limits the shader heap to **512 MiB**, which causes **`exit -2005270523` (`0x887A0005` Device Removed)** right after the loading screen.
-
-With the Enhanced `scl.exe`, you **do not** need NVIDIA Profile Inspector. Open **Windows PowerShell as Administrator** and run **one** line (replace the path with your actual `SCL\bin\scl.exe` path):
-
-- **For 12 GB+ VRAM cards** (RTX 3060 12GB, 3080 12GB, 3090, 4070+, 5070+, 5080, 5090):
-  ```powershell
-  & "C:\path\to\SCL\bin\scl.exe" nv-profile --mb 2048
-  ```
-- **For 8–10 GB VRAM cards** (RTX 3060 Ti, 3070, 3070 Ti, 3080 10GB, 4060, 4060 Ti 8GB):
-  ```powershell
-  & "C:\path\to\SCL\bin\scl.exe" nv-profile --mb 1024
-  ```
-
-*(You can check the current setting anytime without admin rights using `& "C:\path\to\SCL\bin\scl.exe" nv-profile`.)*
-
-### Step 3 — Laptop / Dual-GPU Users: Force Dedicated GPU
-If your PC has both an Intel/AMD integrated GPU and a dedicated NVIDIA/AMD GPU, Windows may route `scl.exe` to the integrated GPU, causing **`exit -1073740791` (`WaterTarget`)** on startup:
+### Step 2 — Laptop / Dual-GPU Users: Force the Dedicated AMD GPU
+If your PC has both an integrated GPU and a dedicated AMD Radeon GPU, Windows may route `scl.exe` to the integrated GPU, causing **`exit -1073740791` (`WaterTarget`)** on startup:
 1. Open **Windows Settings > System > Display > Graphics**.
 2. Click **Add desktop app** and select `SCL\bin\scl.exe`.
-3. Set GPU preference to **High Performance** (your dedicated RTX / Radeon GPU).
+3. Set GPU preference to **High Performance** (your dedicated Radeon GPU).
 
-### Step 4 — Choose `series-s.cmd` or `series-x.cmd` by VRAM
+### Step 3 — Choose `series-s.cmd` or `series-x.cmd` by VRAM
 
 | GPU VRAM | Recommended Launcher | Recommended `options.ini` | Recommended `F10` Menu Settings |
 |---|---|---|---|
-| **16–32 GB** (RTX 4080/4090/5070 Ti/5080/5090, RX 7900/9070 XT) | `series-x.cmd` | `stream_budget = default` | DLSS/FSR Quality, Frame Gen 2x–4x, Reflex On |
-| **12 GB** (RTX 3060 12GB, 4070, 5070, RX 6700 XT / 9060 XT) | `series-s.cmd` *(or `series-x.cmd` w/ budget)* | `stream_budget = 3000` (if Series X) | DLSS/FSR Quality or Balanced, Frame Gen 2x |
-| **8–10 GB** (RTX 3070, 3070 Ti, 3080 10GB, 4060 Ti 8GB) | **`series-s.cmd`** | `stream_budget = 2500` (8 GB cards: auto ≈2500 if unset) | DLSS Quality or Balanced, Frame Gen 2x, Texture Detail Default/-1 |
-| **6 GB** (RTX 2060, 3060 Laptop, 4050 Laptop — *tight!*) | **`series-s.cmd`** | `stream_budget = 1500` | DLSS Performance, Texture Detail -2, close browsers/overlays |
-
-#### RX 6600 (8 GB) on Linux with Proton and Mesa RADV
-
-If the card fills during play, try putting command buffers in system RAM. For a Steam launch, set `RADV_PERFTEST=nosam %command%` in **Launch Options**. For a shell launch, prefix your usual Series S command with `RADV_PERFTEST=nosam`. If you already set `RADV_PERFTEST`, add `nosam` to its comma-separated list. An explicit `sam` takes priority on Mesa 26.2.7.
-
-Tests used a custom SCL build on an RX 6600 and Mesa 26.2.7. In two pairs of fresh launches, the setting freed 696 and 724 MiB of game VRAM. The GPU read the buffers over PCIe. Median frames took 2.1 and 1.8 ms longer.
-
-If this leaves room on the card, try `stream_budget = 3200` in `SCL/options.ini`. This is a limit on streamed textures and geometry. In one Series S save at 1080p with FSR 4 Performance and texture detail two levels down, the game used about 2,742 MiB of that allowance. On two 15-minute walks with the same inputs, raising the limit from 2,500 to 3,200 MiB reduced the number of frames taking at least 100 ms from 14 to 5. Whole-card use peaked at 6,781 of 8,176 MiB with the higher limit. To revert, restore your previous budget and remove the `nosam` option.
+| **16–32 GB** (RX 7900 XTX/XT/GRE, RX 9070 XT, RX 7800 XT) | `series-x.cmd` | `stream_budget = default` | FSR Quality, Frame Gen 2x, Anti-Lag 2 On |
+| **12 GB** (RX 6700 XT / 6750 XT, RX 7700 XT, RX 9060 XT 16 GB) | `series-s.cmd` *(or `series-x.cmd` w/ budget)* | `stream_budget = 3000` (if Series X) | FSR Quality or Balanced, Frame Gen 2x |
+| **8–10 GB** (RX 6600 / 6600 XT / 6650 XT, RX 7600, RX 9060 XT 8 GB) | **`series-s.cmd`** | `stream_budget = 2500` (8 GB cards: auto ≈2500 if unset) | FSR Quality or Balanced, Frame Gen 2x, Texture Detail Default/-1 |
+| **4–6 GB** (RX 6500 XT, RX 6400 — *tight!*) | **`series-s.cmd`** | `stream_budget = 1500` | FSR Performance, Texture Detail -2, close browsers/overlays |
 
 > [!NOTE]
 > **Do I always launch via `series-s.cmd` or `series-x.cmd`?**
-> Yes! Do **not** double-click `scl.exe` directly — `series-s.cmd` and `series-x.cmd` set `SCL_CACHE_DIR`, `SCL_DATA_DIR`, `SCL_DLSS_PATH`, and `SCL_FSR_PATH`. You can right-click `series-s.cmd` or `series-x.cmd` and click **Send to > Desktop (create shortcut)** for one-click launching.
+> Yes! Do **not** double-click `scl.exe` directly — `series-s.cmd` and `series-x.cmd` set `SCL_CACHE_DIR`, `SCL_DATA_DIR`, and `SCL_FSR_PATH`. You can right-click `series-s.cmd` or `series-x.cmd` and click **Send to > Desktop (create shortcut)** for one-click launching.
 
-### Step 5 — Wait for Shader Precompilation at Startup!
+### Step 4 — Wait for Shader Precompilation at Startup!
 On first launch (or after clearing `SCL\cache`), **all keyboard, mouse, and controller input is intentionally held** until the pipeline compilation counter at the top of the window reaches 100%. Once `play.log` prints:
 ```text
 pipelines: every queued one is made, the title gets its input
@@ -98,7 +74,7 @@ your controller, keyboard, and mouse will immediately work!
 ## 3. Updating GPU Drivers or `scl.exe` (Clearing Shader Cache)
 
 Whenever you:
-- Update your **NVIDIA or AMD GPU driver**, OR
+- Update your **AMD GPU driver**, OR
 - Update `scl.exe` to a version with shader translator fixes (such as the **AMD `amdxc64` crash fix**),
 
 **delete the `SCL\cache` folder** before launching! Old cached DXIL/pipeline blobs will otherwise continue to be loaded and can cause stutters or repeat crashes. *(Deleting `SCL\cache` never touches your saves — saves live in `SCL\data`.)*
@@ -149,4 +125,4 @@ SCL does not require an external launcher, but if you want to build and launch t
      "recommended": {}
    }
    ```
-4. Note that when launching outside `SCL\bin\`, you must also point `SCL_SHADER_REPLACE`, `SCL_DLSS_PATH`, and `SCL_FSR_PATH` to the folders from the SCL runtime package.
+4. Note that when launching outside `SCL\bin\`, you must also point `SCL_SHADER_REPLACE` and `SCL_FSR_PATH` to the folders from the SCL runtime package.

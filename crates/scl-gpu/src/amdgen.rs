@@ -1,17 +1,17 @@
-//! The generation of an AMD card, by its PCI device id rather than by what its driver offers.
+//! The generation of an AMD card, by its PCI device id.
 //!
 //! The RX 6000 workarounds (`SCL_HEAP_FIRST_LANE`, `SCL_HEAP_NONUNIFORM`) used to follow a
 //! driver property alone: an AMD card whose driver offers no byte offset views
 //! (`D3D12_OPTIONS22`) was taken for an RX 6000 card. An RX 9070 XT with the March 2026 driver
 //! (Adrenalin 26.3.1, 32.0.23033.1002) offers none either, so it got the RX 6000 workarounds
 //! (SCL #80). The card's device id says the generation whatever the driver: the id ranges
-//! below are AMD's discrete Navi chips. An id outside them (an integrated GPU, a card this table
-//! does not know) keeps the driver rule.
+//! below are AMD's discrete Navi chips. An id outside them (an integrated GPU, or a card this
+//! table does not know) is refused; no driver capability makes an unknown id supported.
 
 /// An AMD card generation the device id names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AmdGen {
-    /// RX 5000 (Navi 10, 12, 14).
+    /// RX 5000 (Navi 10, 12, 14): not supported.
     Rdna1,
     /// RX 6000 (Navi 21, 22, 23, 24).
     Rdna2,
@@ -51,14 +51,18 @@ pub(crate) fn generation(device_id: u32) -> Option<AmdGen> {
     }
 }
 
-/// Whether the RX 6000 workarounds go on: by the generation where the table knows the card, else
-/// (an unknown id, RDNA 1) by the driver rule, no byte offset views.
-pub(crate) fn rdna2_workarounds(generation: Option<AmdGen>, byte_offset_views: bool) -> bool {
+/// Whether SCL supports the AMD card: RDNA 2 or newer, and only a card the device-id table
+/// knows. An unknown id is always refused, whatever the driver offers.
+pub(crate) fn supported(generation: Option<AmdGen>) -> bool {
     match generation {
-        Some(AmdGen::Rdna2) => true,
-        Some(AmdGen::Rdna3 | AmdGen::Rdna4) => false,
-        Some(AmdGen::Rdna1) | None => !byte_offset_views,
+        Some(AmdGen::Rdna2 | AmdGen::Rdna3 | AmdGen::Rdna4) => true,
+        Some(AmdGen::Rdna1) | None => false,
     }
+}
+
+/// Whether the RX 6000 workarounds go on: on RDNA 2 cards only.
+pub(crate) fn rdna2_workarounds(generation: Option<AmdGen>) -> bool {
+    matches!(generation, Some(AmdGen::Rdna2))
 }
 
 /// Whether the driver is older than those SCL is tested with: an RX 7000 or RX 9000 card
@@ -100,7 +104,7 @@ mod tests {
         assert_eq!(generation(0x73ef), Some(AmdGen::Rdna2)); // RX 6650 XT
         assert_eq!(generation(0x743f), Some(AmdGen::Rdna2)); // RX 6500 XT
         assert_eq!(generation(0x731f), Some(AmdGen::Rdna1)); // RX 5700 XT
-        // Integrated GPUs and ids the table does not know keep the driver rule.
+        // Integrated GPUs and ids the table does not know are not assigned a generation.
         assert_eq!(generation(0x15bf), None); // Radeon 780M
         assert_eq!(generation(0x164e), None); // Ryzen 7000 desktop graphics
         assert_eq!(generation(0x7380), None);
@@ -108,18 +112,15 @@ mod tests {
     }
 
     #[test]
-    fn rdna2_workarounds_by_card_then_driver() {
+    fn rdna2_workarounds_by_card_only() {
         // #80: an RX 9070 XT whose old driver offers no byte offset views keeps them off.
-        assert!(!rdna2_workarounds(Some(AmdGen::Rdna4), false));
-        assert!(!rdna2_workarounds(Some(AmdGen::Rdna4), true));
-        assert!(!rdna2_workarounds(Some(AmdGen::Rdna3), false));
+        assert!(!rdna2_workarounds(Some(AmdGen::Rdna4)));
+        assert!(!rdna2_workarounds(Some(AmdGen::Rdna3)));
         // An RX 6000 card has them on, whatever its driver offers.
-        assert!(rdna2_workarounds(Some(AmdGen::Rdna2), false));
-        assert!(rdna2_workarounds(Some(AmdGen::Rdna2), true));
-        // Unknown ids and RDNA 1: the driver rule, as before.
-        assert!(rdna2_workarounds(None, false));
-        assert!(!rdna2_workarounds(None, true));
-        assert!(rdna2_workarounds(Some(AmdGen::Rdna1), false));
+        assert!(rdna2_workarounds(Some(AmdGen::Rdna2)));
+        // Unknown ids and RDNA 1 never get the RX 6000 workarounds.
+        assert!(!rdna2_workarounds(None));
+        assert!(!rdna2_workarounds(Some(AmdGen::Rdna1)));
     }
 
     #[test]
@@ -129,6 +130,30 @@ mod tests {
         assert!(!driver_too_old(Some(AmdGen::Rdna4), true));
         assert!(!driver_too_old(Some(AmdGen::Rdna2), false));
         assert!(!driver_too_old(None, false));
+    }
+
+    #[test]
+    fn only_rdna2_and_newer_are_supported() {
+        assert!(supported(Some(AmdGen::Rdna2)));
+        assert!(supported(Some(AmdGen::Rdna3)));
+        assert!(supported(Some(AmdGen::Rdna4)));
+        assert!(!supported(Some(AmdGen::Rdna1)));
+        assert!(!supported(None));
+    }
+
+    #[test]
+    fn rx9060_is_supported_and_unknown_amd_ids_are_refused() {
+        let rx9060 = generation(0x7590);
+        assert_eq!(rx9060, Some(AmdGen::Rdna4));
+        assert!(supported(rx9060));
+        for id in [0x15bf, 0x164e, 0x7380, 0x0000] {
+            let unknown = generation(id);
+            assert_eq!(unknown, None, "{id:#06x} must not match a known generation");
+            assert!(
+                !supported(unknown),
+                "{id:#06x} must be refused without exception"
+            );
+        }
     }
 
     #[test]

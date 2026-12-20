@@ -31,7 +31,7 @@ fn mip_bias_offset() -> f32 {
             },
         }
     });
-    let Some(ratio) = crate::dlss::render_ratio() else {
+    let Some(ratio) = crate::upscale::render_ratio() else {
         return 0.0;
     };
     match mode {
