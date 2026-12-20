@@ -3,7 +3,9 @@
 Changes of this fork (`lambirou/scl`).
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased] – SCL v0.7.6 P0/P1 integration (2026-12-16)
+## [Unreleased] – SCL 1.0.0-beta
+
+Includes the P0/P1 changes integrated from SCL v0.7.6 on 2026-12-16.
 
 ### Added
 - Opt-in present pacing (`SCL_PRESENT_PACING=1|on`, default off): the layer's
