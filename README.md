@@ -1,4 +1,7 @@
-![SCL — Scarlett Compatibility Layer](docs/images/scl.svg)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/scl.svg#still">
+  <img src="docs/images/scl.svg" alt="SCL — Scarlett Compatibility Layer">
+</picture>
 
 **SCL runs Xbox Series X|S titles natively on Windows** using your own local files. You need Windows 10 or 11 x64 and an **AMD Radeon RDNA 2 or newer** GPU (RX 6000, 7000 or 9000 series).
 
@@ -28,7 +31,10 @@ To check the installed version, run `.\bin\scl.exe --version` from the SCL folde
 
 ## How it works
 
-![SCL translates calls and shaders from your local files for Direct3D 12 on AMD Radeon. Later launches reuse shaders from the disk cache.](docs/images/pipeline.svg)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/pipeline.svg#still">
+  <img src="docs/images/pipeline.svg" alt="SCL translates calls and shaders from your local files for Direct3D 12 on AMD Radeon. Later launches reuse shaders from the disk cache.">
+</picture>
 
 SCL handles console API calls on Windows and translates shaders for Direct3D 12. It stores compiled shaders and pipelines in `cache\`, separate from your saves. Changes to the translator or graphics driver can trigger a rebuild.
 

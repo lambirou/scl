@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
+<svg id="still" xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
   <title id="title">SCL — Scarlett Compatibility Layer</title>
   <desc id="desc">Three exploded layers of a processor connected by circuit traces. Windows x64 and AMD RDNA 2 or newer.</desc>
   <defs>
@@ -13,11 +13,27 @@
       <path d="M-154 0 0-71 154 0 0 71Z" fill="none" stroke="#64bdb4"/>
     </g>
   </defs>
+  <style>
+    .trace-pulse { opacity: 0; stroke-dasharray: 18 82; }
+    @media (prefers-reduced-motion: no-preference) {
+      .chip-top { animation: chipFloat 5.2s ease-in-out infinite; }
+      .trace-pulse { animation: tracePulse 4.8s linear infinite; }
+      .trace-right { animation-name: tracePulseRight; }
+    }
+    @keyframes chipFloat { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
+    @keyframes tracePulse { 0% { stroke-dashoffset: 0; opacity: 0; } 6%, 28% { opacity: 1; } 34%, 100% { stroke-dashoffset: -100; opacity: 0; } }
+    @keyframes tracePulseRight { 0%, 38% { stroke-dashoffset: 0; opacity: 0; } 43%, 66% { opacity: 1; } 72%, 100% { stroke-dashoffset: -100; opacity: 0; } }
+    #still:target * { animation: none !important }
+  </style>
   <rect width="1200" height="360" rx="22" fill="url(#bg)"/>
   <path d="M492 0h688q20 0 20 20v320q0 20-20 20H492Z" fill="url(#grid)"/>
   <g fill="none" stroke="#428482" stroke-width="2">
     <path d="M555 174l65-30h51l110-51M515 206l99-46h57l133-61M546 213l80-37h49l121-56M600 254l76-35h58M637 315l65-30h84M1160 75l-87 40h-84M1160 91l-73 34h-52l-86 40M1150 258l-74-34h-84M1160 280l-93-43h-98"/>
     <path d="M579 225l74-34h67M985 172h88l70-32" stroke="#ff724e" stroke-width="3"/>
+    <g fill="none" stroke="#ffe1ab" stroke-width="4" stroke-linecap="round">
+      <path class="trace-pulse" pathLength="100" d="M579 225l74-34h67"/>
+      <path class="trace-pulse trace-right" pathLength="100" d="M985 172h88l70-32"/>
+    </g>
   </g>
   <g fill="#ff7954"><circle cx="579" cy="225" r="5"/><circle cx="1143" cy="140" r="5"/></g>
   <g fill="#58caba"><circle cx="555" cy="174" r="4"/><circle cx="637" cy="315" r="4"/><circle cx="1150" cy="258" r="4"/></g>
@@ -28,14 +44,16 @@
     <use href="#plate" y="-63"/>
     <path d="M-155-63 0-134 155-63 0 8Z" fill="#ff714d"/>
     <path d="M-182-63 0 21l182-84" fill="none" stroke="#ff9670" stroke-width="4"/>
-    <use href="#plate" y="-126"/>
-    <path d="M-182-126 0-210l182 84L0-42Z" fill="url(#glass)" stroke="#b4fff0" stroke-width="2"/>
-    <g transform="matrix(.7 .323 -.7 .323 0 -126)" fill="#0b3a40">
-      <rect x="-96" y="-96" width="192" height="192" rx="9" fill="none" stroke="#0b5359" stroke-width="3"/>
-      <rect x="-80" y="-80" width="102" height="102" rx="5"/>
-      <path d="M32-80h48v47H32zm0 57h48v45H32zM-80 32h48v48h-48zm59 0H80v48H-21z"/>
-      <path d="M-64-64H6V6h-70z" fill="url(#pins)"/>
-      <path d="M-117-72V72M117-72V72M-72-117H72M-72 117H72" stroke="#13484b" stroke-width="13" stroke-dasharray="5 5"/>
+    <g class="chip-top">
+      <use href="#plate" y="-126"/>
+      <path d="M-182-126 0-210l182 84L0-42Z" fill="url(#glass)" stroke="#b4fff0" stroke-width="2"/>
+      <g transform="matrix(.7 .323 -.7 .323 0 -126)" fill="#0b3a40">
+        <rect x="-96" y="-96" width="192" height="192" rx="9" fill="none" stroke="#0b5359" stroke-width="3"/>
+        <rect x="-80" y="-80" width="102" height="102" rx="5"/>
+        <path d="M32-80h48v47H32zm0 57h48v45H32zM-80 32h48v48h-48zm59 0H80v48H-21z"/>
+        <path d="M-64-64H6V6h-70z" fill="url(#pins)"/>
+        <path d="M-117-72V72M117-72V72M-72-117H72M-72 117H72" stroke="#13484b" stroke-width="13" stroke-dasharray="5 5"/>
+      </g>
     </g>
   </g>
   <g transform="translate(70 69) skewX(-9)" fill="#f3f9f3">
