@@ -6,8 +6,8 @@
 //! each provider's support check in that order and takes the first that
 //! answers yes; the checks read the device's FP8 extensions and the AMD
 //! family and revision `gdi32`'s `D3DKMTQueryAdapterInfo` reports. The
-//! providers are found by their MSVC RTTI class names and SCL's check goes in
-//! each one's vtable slot: Auto asks AMD's check, a chosen network answers yes
+//! verified build has four known provider slots. SCL installs its checks in
+//! these slots only for explicit selection. A chosen network answers yes
 //! only for itself (FP8 still needs AMD's FP8 support check).
 
 use std::sync::OnceLock;
@@ -77,9 +77,6 @@ const PROVIDERS: [(Fsr4Model, &[u8]); 4] = [
     (Fsr4Model::Lite, b".?AVffxProvider_FSR4Lite_Int8@@\0"),
 ];
 
-/// The support check's slot in each provider's vtable.
-const CHECK_SLOT: usize = 2;
-
 static CHOSEN: AtomicU8 = AtomicU8::new(Fsr4Model::Auto as u8);
 static ORIGINAL: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];
 static HOOKED: AtomicBool = AtomicBool::new(false);
@@ -141,265 +138,184 @@ unsafe extern "win64" fn check_lite(this: usize, desc: usize) -> u8 {
 
 const CHECKS: [Check; 4] = [check_fp8, check_int8, check_int8_rdna2, check_lite];
 
-/// A section of the mapped image, by RVA.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Section {
-    rva: usize,
-    size: usize,
-}
+// AMD 4.1.2.4555 x64. Slot 2 of each MSVC provider vtable, in PROVIDERS
+// order (PengVIn bd66bed). The file digest, slot RVAs and target RVAs form
+// one ABI profile. Never infer the calling convention from RTTI alone.
+const DIGEST: &str = "e4e6c7b867b8f8767ebf710fd97187d21432542458ca55e816b7b2803fe97834";
+const SLOTS: [usize; 4] = [0x36353b0, 0x3635270, 0x3635300, 0x36351d8];
+const TARGETS: [usize; 4] = [0xada0, 0x9960, 0xa3c0, 0x7cd0];
+const PAGE: usize = 0x3635000;
+const PAGE_SIZE: usize = 4096;
 
-fn u16_at(image: &[u8], at: usize) -> Option<u16> {
-    let end = at.checked_add(2)?;
-    Some(u16::from_le_bytes(image.get(at..end)?.try_into().ok()?))
-}
-
-fn u32_at(image: &[u8], at: usize) -> Option<u32> {
-    let end = at.checked_add(4)?;
-    Some(u32::from_le_bytes(image.get(at..end)?.try_into().ok()?))
-}
-
-fn u64_at(image: &[u8], at: usize) -> Option<u64> {
-    let end = at.checked_add(8)?;
-    Some(u64::from_le_bytes(image.get(at..end)?.try_into().ok()?))
-}
-
-/// The named section of a mapped PE image's headers.
-fn section(image: &[u8], name: &[u8]) -> Option<Section> {
-    let nt = usize::try_from(u32_at(image, 0x3c)?).ok()?;
-    let count = usize::from(u16_at(image, nt.checked_add(6)?)?);
-    let optional = usize::from(u16_at(image, nt.checked_add(20)?)?);
-    let table = nt.checked_add(24)?.checked_add(optional)?;
-    (0..count).find_map(|i| {
-        let at = table.checked_add(i.checked_mul(40)?)?;
-        let raw = image.get(at..at.checked_add(8)?)?;
-        let len = raw.iter().position(|&b| b == 0).unwrap_or(8);
-        (&raw[..len] == name).then(|| Section {
-            size: u32_at(image, at + 8).unwrap_or(0) as usize,
-            rva: u32_at(image, at + 12).unwrap_or(0) as usize,
-        })
-    })
-}
-
-/// The PE32+ mapped image size from its optional header, after checking the
-/// DOS and PE signatures so an unexpected mapping fails without reading past
-/// its headers.
-fn image_size(headers: &[u8]) -> Result<usize, String> {
-    let nt = usize::try_from(u32_at(headers, 0x3c).ok_or("no DOS header")?)
-        .map_err(|_| String::from("no PE header"))?;
-    if u32_at(headers, nt) != Some(0x0000_4550) {
-        return Err(String::from("no PE header"));
-    }
-    let optional = nt.checked_add(24).ok_or("no PE optional header")?;
-    if u16_at(headers, optional) != Some(0x20b) {
-        return Err(String::from("not a PE32+ image"));
-    }
-    let size = u32_at(headers, optional.checked_add(56).ok_or("no image size")?)
-        .ok_or("no image size")? as usize;
-    if size == 0 {
-        return Err(String::from("empty PE image"));
-    }
-    Ok(size)
-}
-
-/// The RVA of the support check's slot in the vtable of the class named
-/// `class` (MSVC x64 RTTI): its type descriptor's name, the complete object
-/// locator (signature 1, offset 0, its own RVA last) naming that descriptor
-/// in `.rdata`, and the vtable after the locator's address there.
-fn check_slot(image: &[u8], base: u64, rdata: Section, class: &[u8]) -> Option<usize> {
-    let rdata_end = rdata.rva.checked_add(rdata.size)?.min(image.len());
-    let names = image
-        .windows(class.len())
-        .enumerate()
-        .filter(|(_, w)| *w == class)
-        .map(|(at, _)| at);
-    names
-        .filter_map(|name| u32::try_from(name.checked_sub(0x10)?).ok())
-        .find_map(|descriptor| {
-            let locator = (rdata.rva..=rdata_end.checked_sub(0x18)?)
-                .step_by(4)
-                .find(|&at| {
-                    u32_at(image, at) == Some(1)
-                        && u32_at(image, at + 4) == Some(0)
-                        && u32_at(image, at + 0xc) == Some(descriptor)
-                        && u32_at(image, at + 0x14) == u32::try_from(at).ok()
-                })?;
-            let pointer = base.checked_add(locator as u64)?;
-            let meta = (rdata.rva..=rdata_end.checked_sub(8)?)
-                .step_by(8)
-                .find(|&at| u64_at(image, at) == Some(pointer))?;
-            let slot = meta.checked_add(8)?.checked_add(CHECK_SLOT * 8)?;
-            (slot.checked_add(8)? <= rdata_end).then_some(slot)
-        })
-}
-
-fn wide(value: &str) -> Vec<u16> {
-    value.encode_utf16().chain(Some(0)).collect()
-}
-
-/// Loads the upscaler DLL from `SCL_FSR_PATH` if AMD's loader has not loaded
-/// it yet, then finds it by name and pins it so the patched vtables stay
-/// mapped.
-fn upscaler(folder: &str) -> Result<usize, String> {
-    use windows_sys::Win32::System::LibraryLoader::{
-        GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleHandleExW, GetModuleHandleW,
-        LOAD_WITH_ALTERED_SEARCH_PATH, LoadLibraryExW,
-    };
-    const DLL: &str = "amd_fidelityfx_upscaler_dx12.dll";
-    let name = wide(DLL);
-    // SAFETY: a terminated module name; the lookup takes no reference.
-    let mut module = unsafe { GetModuleHandleW(name.as_ptr()) };
-    if module.is_null() {
-        let path = format!("{}\\{}", folder.trim_end_matches(['\\', '/']), DLL);
-        let w = wide(&path);
-        // SAFETY: a terminated full path. The altered search finds the
-        // upscaler's dependencies from that folder.
-        let loaded = unsafe {
-            LoadLibraryExW(
-                w.as_ptr(),
-                std::ptr::null_mut(),
-                LOAD_WITH_ALTERED_SEARCH_PATH,
-            )
-        };
-        if loaded.is_null() {
-            return Err(format!("could not load {path}"));
-        }
-        // Keep our LoadLibrary reference (never FreeLibrary) and pin the
-        // module against any later unload of the patched vtables.
-        let mut pinned = std::ptr::null_mut();
-        // SAFETY: a terminated name of the module just loaded.
-        if unsafe { GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN, name.as_ptr(), &mut pinned) }
-            == 0
-        {
-            tracing::warn!(path = %path, "FSR: could not pin the upscaler DLL; keeping our LoadLibrary reference");
-        }
-        // SAFETY: a terminated name of the module just loaded.
-        let found = unsafe { GetModuleHandleW(name.as_ptr()) };
-        module = if found.is_null() { loaded } else { found };
-    } else {
-        // AMD's loader already mapped it; pin the same module so the patched
-        // vtables outlive any later FreeLibrary.
-        let mut pinned = std::ptr::null_mut();
-        // SAFETY: a terminated module name.
-        if unsafe { GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN, name.as_ptr(), &mut pinned) }
-            == 0
-        {
-            tracing::warn!("FSR: could not pin the upscaler DLL; AMD's loader keeps it loaded");
-        }
-    }
-    Ok(module as usize)
-}
-
-/// Replaces one 8-byte vtable slot, restoring its page protection and flushing
-/// the instruction cache.
-fn replace_slot(at: usize, value: usize, rollback: usize) -> Result<(), String> {
-    use windows_sys::Win32::Foundation::GetLastError;
-    use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
-    use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
-    use windows_sys::Win32::System::Threading::GetCurrentProcess;
-    let size = std::mem::size_of::<usize>();
-    let mut old = 0u32;
-    // SAFETY: the slot is in the loaded DLL's read-only data, and no context
-    // exists yet to call a provider's support check concurrently.
-    if unsafe { VirtualProtect(at as *const _, size, PAGE_READWRITE, &mut old) } == 0 {
-        let error = unsafe { GetLastError() };
-        return Err(format!("VirtualProtect failed (error {error})"));
-    }
-    // SAFETY: the page is writable for this store; no check runs concurrently.
-    unsafe { (at as *mut usize).write_unaligned(value) };
-    // SAFETY: restore the slot page's original protection.
-    let restored = unsafe { VirtualProtect(at as *const _, size, old, &mut old) };
-    // SAFETY: flush stale instruction state for the modified pointer.
-    unsafe { FlushInstructionCache(GetCurrentProcess(), at as *const _, size) };
-    if restored == 0 {
-        let error = unsafe { GetLastError() };
-        // A failed protection restore must not strand our detour. Reopen the
-        // page, put the original pointer back, and try to restore protection.
-        let mut retry_old = 0u32;
-        if unsafe { VirtualProtect(at as *const _, size, PAGE_READWRITE, &mut retry_old) } != 0 {
-            unsafe { (at as *mut usize).write_unaligned(rollback) };
-            let mut ignored = 0u32;
-            let _ = unsafe { VirtualProtect(at as *const _, size, old, &mut ignored) };
-        }
-        return Err(format!("VirtualProtect restore failed (error {error})"));
+fn known_file(file: impl std::io::Read) -> Result<(), String> {
+    let mut hash = blake3::Hasher::new();
+    hash.update_reader(file).map_err(|e| e.to_string())?;
+    if hash.finalize().to_hex().as_str() != DIGEST {
+        return Err("unrecognized upscaler binary, expected the verified 4.1.2.4555 build".into());
     }
     Ok(())
 }
 
-/// Puts SCL's checks in the upscaler DLL mapped at `base`, after its `DllMain`
-/// made the providers. A DLL without the providers (another version) keeps
-/// AMD's choice and returns why.
-///
-/// # Safety
-/// `base` is the upscaler DLL's mapped image, whose code runs on no other
-/// thread yet.
-unsafe fn hook(base: usize) -> Result<(), String> {
-    if base == 0 {
-        return Err(String::from("the upscaler DLL is not mapped"));
+fn install(model: Fsr4Model, load: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    if model == Fsr4Model::Auto {
+        return Ok(());
     }
-    // SAFETY: the headers of the mapped image.
-    let headers = unsafe { std::slice::from_raw_parts(base as *const u8, 0x1000) };
-    let size = image_size(headers)?;
-    // SAFETY: the whole mapped image is readable.
-    let image = unsafe { std::slice::from_raw_parts(base as *const u8, size) };
-    let rdata = section(image, b".rdata").ok_or("no .rdata section in the upscaler DLL")?;
-    let text = section(image, b".text").ok_or("no .text section in the upscaler DLL")?;
-    let text_start = base
-        .checked_add(text.rva)
-        .ok_or("the .text start overflows")?;
-    let text_end = text_start
-        .checked_add(text.size)
-        .ok_or("the .text end overflows")?;
-    let mut slots = [0usize; 4];
-    let mut addresses = [0usize; 4];
-    let mut originals = [0usize; 4];
-    for (i, (model, class)) in PROVIDERS.iter().enumerate() {
-        slots[i] = check_slot(image, base as u64, rdata, class).ok_or_else(|| {
-            format!(
-                "no {} provider in the upscaler DLL (unknown version)",
-                model.short()
-            )
-        })?;
-        let original = u64_at(image, slots[i]).unwrap_or(0) as usize;
-        if !(text_start..text_end).contains(&original) {
-            return Err(format!(
-                "the {} provider's check is not in .text: {original:#x}",
-                model.short()
-            ));
-        }
-        if slots[..i].contains(&slots[i]) {
-            return Err(format!(
-                "the {} provider's vtable slot is shared with another provider",
-                model.short()
-            ));
-        }
-        addresses[i] = base
-            .checked_add(slots[i])
-            .ok_or("a vtable slot address overflows")?;
-        originals[i] = original;
+    load()
+}
+
+// The four slots share one read-only page. A failed protection change
+// leaves it writable, so undo every store before retrying protection.
+fn transaction(
+    mut write: impl FnMut(bool),
+    mut restore: impl FnMut() -> bool,
+) -> Result<(), String> {
+    write(true);
+    if restore() {
+        return Ok(());
     }
-    let mut patched = 0usize;
-    for (i, &at) in addresses.iter().enumerate() {
-        ORIGINAL[i].store(originals[i], Ordering::SeqCst);
-        if let Err(why) = replace_slot(at, CHECKS[i] as usize, originals[i]) {
-            // Undo the slots already replaced so no provider is left half
-            // hooked and every check keeps AMD's choice.
-            for j in 0..patched {
-                let _ = replace_slot(addresses[j], originals[j], CHECKS[j] as usize);
-            }
-            for original in &ORIGINAL {
-                original.store(0, Ordering::SeqCst);
-            }
+    write(false);
+    if !restore() {
+        return Err("provider pointers restored, failed to restore page protection twice".into());
+    }
+    Err("provider changes rolled back after protection failure".into())
+}
+
+fn verify_slots(
+    base: usize,
+    mut read: impl FnMut(usize) -> Option<usize>,
+) -> Result<[usize; 4], String> {
+    let expected = TARGETS.map(|rva| base + rva);
+    for (i, slot) in SLOTS.iter().enumerate() {
+        if read(base + slot) != Some(expected[i]) {
             return Err(format!(
-                "the {} provider's check could not be replaced: {why}",
+                "unexpected or inaccessible {} provider slot",
                 PROVIDERS[i].0.short()
             ));
         }
-        patched += 1;
     }
-    HOOKED.store(true, Ordering::SeqCst);
-    Ok(())
+    Ok(expected)
 }
 
+fn upscaler(folder: &str) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::System::{
+        Diagnostics::Debug::ReadProcessMemory,
+        LibraryLoader::{
+            GetModuleFileNameW, GetModuleHandleW, LOAD_WITH_ALTERED_SEARCH_PATH, LoadLibraryExW,
+        },
+        Memory::{
+            MEM_COMMIT, MEM_IMAGE, MEMORY_BASIC_INFORMATION, PAGE_EXECUTE_READ, PAGE_READONLY,
+            PAGE_READWRITE, VirtualProtect, VirtualQuery,
+        },
+        Threading::GetCurrentProcess,
+    };
+    const DLL: &str = "amd_fidelityfx_upscaler_dx12.dll";
+    let path = std::path::Path::new(folder)
+        .join(DLL)
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
+    // Deny writes and replacement until the loader has mapped this file.
+    let file = std::fs::File::options()
+        .read(true)
+        .share_mode(1)
+        .open(&path)
+        .map_err(|e| e.to_string())?;
+    known_file(&file)?;
+    let wide: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
+    let name: Vec<_> = DLL.encode_utf16().chain([0]).collect();
+    // SAFETY: both names are NUL terminated. Retain the LoadLibrary
+    // reference for the process lifetime, including on rollback.
+    let existing = unsafe { GetModuleHandleW(name.as_ptr()) };
+    let module = unsafe {
+        LoadLibraryExW(
+            wide.as_ptr(),
+            std::ptr::null_mut(),
+            LOAD_WITH_ALTERED_SEARCH_PATH,
+        )
+    };
+    if module.is_null() || (!existing.is_null() && existing != module) {
+        return Err("missing or conflicting upscaler module".into());
+    }
+    let mut actual = vec![0u16; 32768];
+    // SAFETY: the output buffer holds the specified number of wide chars.
+    let n =
+        unsafe { GetModuleFileNameW(module, actual.as_mut_ptr(), actual.len() as u32) } as usize;
+    use std::os::windows::ffi::OsStringExt;
+    if n == 0
+        || n >= actual.len()
+        || std::path::PathBuf::from(std::ffi::OsString::from_wide(&actual[..n]))
+            .canonicalize()
+            .map_err(|e| e.to_string())?
+            != path
+    {
+        return Err("upscaler module path mismatch".into());
+    }
+    let base = module as usize;
+    let page = (base + PAGE) as *const std::ffi::c_void;
+    let valid = |addr: usize, protection: u32| {
+        // SAFETY: VirtualQuery fills an output structure without dereferencing addr here.
+        let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of_val(&info);
+        unsafe {
+            VirtualQuery(addr as *const _, &mut info, size) == size
+                && info.AllocationBase == module
+                && info.State == MEM_COMMIT
+                && info.Type == MEM_IMAGE
+                && info.Protect == protection
+        }
+    };
+    if !valid(page as usize, PAGE_READONLY)
+        || !TARGETS.iter().all(|r| valid(base + r, PAGE_EXECUTE_READ))
+    {
+        return Err("unexpected provider page ownership or protection".into());
+    }
+    let originals = verify_slots(base, |addr| {
+        let mut value = 0usize;
+        let mut copied = 0;
+        // SAFETY: the OS checks accessibility and copies one pointer into a local value.
+        let ok = unsafe {
+            ReadProcessMemory(
+                GetCurrentProcess(),
+                addr as *const _,
+                (&mut value as *mut usize).cast(),
+                8,
+                &mut copied,
+            )
+        };
+        (ok != 0 && copied == 8).then_some(value)
+    })?;
+    for (saved, original) in ORIGINAL.iter().zip(originals) {
+        saved.store(original, Ordering::SeqCst)
+    }
+    let mut old = 0;
+    // SAFETY: validated single image page, before the first AMD query.
+    if unsafe { VirtualProtect(page, PAGE_SIZE, PAGE_READWRITE, &mut old) } == 0 {
+        return Err("cannot make provider page writable".into());
+    }
+    transaction(
+        |enable| {
+            for (i, slot) in SLOTS.iter().enumerate() {
+                // SAFETY: aligned slots in the writable page. Calls during a
+                // partial install forward to the retained original pointers.
+                unsafe { AtomicUsize::from_ptr((base + slot) as *mut usize) }.store(
+                    if enable {
+                        CHECKS[i] as usize
+                    } else {
+                        originals[i]
+                    },
+                    Ordering::SeqCst,
+                );
+            }
+        },
+        || {
+            let mut ignored = 0;
+            // SAFETY: same page, original protection saved above.
+            unsafe { VirtualProtect(page, PAGE_SIZE, old, &mut ignored) != 0 }
+        },
+    )?;
+    Ok(())
+}
 /// Applies an explicit `SCL_FSR4_MODEL` selection. Auto is deliberately
 /// passive: it does not load, inspect, or hook an upscaler DLL.
 pub(crate) fn prepare(folder: &str) -> Result<(), String> {
@@ -416,14 +332,11 @@ pub(crate) fn prepare(folder: &str) -> Result<(), String> {
                 }),
                 Err(_) => Fsr4Model::Auto,
             };
-            CHOSEN.store(model as u8, Ordering::SeqCst);
-            if model == Fsr4Model::Auto {
-                return Ok(());
-            }
-            upscaler(folder).and_then(|base| {
-                // SAFETY: the DLL was just loaded, or AMD's loader loaded it,
-                // and no upscaler context exists yet to call its checks.
-                unsafe { hook(base) }
+            install(model, || {
+                upscaler(folder)?;
+                CHOSEN.store(model as u8, Ordering::SeqCst);
+                HOOKED.store(true, Ordering::SeqCst);
+                Ok(())
             })
         })
         .clone()
@@ -526,66 +439,61 @@ mod tests {
         assert_eq!(Fsr4Model::parse(""), None);
     }
 
-    /// A mapped image laid out like MSVC's x64 output: headers, `.rdata`
-    /// holding a locator and a vtable, `.data` holding the type descriptor.
-    fn image(class: &[u8]) -> (Vec<u8>, u64, usize) {
-        let base = 0x1_8000_0000u64;
-        let mut image = vec![0u8; 0x4000];
-        let nt = 0x80;
-        image[0x3c..0x40].copy_from_slice(&(nt as u32).to_le_bytes());
-        image[nt..nt + 4].copy_from_slice(&0x0000_4550u32.to_le_bytes());
-        image[nt + 6..nt + 8].copy_from_slice(&2u16.to_le_bytes());
-        image[nt + 20..nt + 22].copy_from_slice(&0xf0u16.to_le_bytes());
-        let optional = nt + 24;
-        image[optional..optional + 2].copy_from_slice(&0x20bu16.to_le_bytes());
-        let image_len = image.len() as u32;
-        image[optional + 56..optional + 60].copy_from_slice(&image_len.to_le_bytes());
-        let table = optional + 0xf0;
-        for (i, (name, rva)) in [(&b".rdata"[..], 0x1000u32), (b".data", 0x3000)]
-            .into_iter()
-            .enumerate()
-        {
-            let at = table + i * 40;
-            image[at..at + name.len()].copy_from_slice(name);
-            image[at + 8..at + 12].copy_from_slice(&0x1000u32.to_le_bytes());
-            image[at + 12..at + 16].copy_from_slice(&rva.to_le_bytes());
-        }
-        // The name once more earlier in the image, with no locator naming it:
-        // the search goes on past it.
-        image[0x1800..0x1800 + class.len()].copy_from_slice(class);
-        let descriptor = 0x3100usize;
-        image[descriptor + 0x10..descriptor + 0x10 + class.len()].copy_from_slice(class);
-        let locator = 0x1200usize;
-        image[locator..locator + 4].copy_from_slice(&1u32.to_le_bytes());
-        image[locator + 0xc..locator + 0x10].copy_from_slice(&(descriptor as u32).to_le_bytes());
-        image[locator + 0x14..locator + 0x18].copy_from_slice(&(locator as u32).to_le_bytes());
-        let meta = 0x1400usize;
-        image[meta..meta + 8].copy_from_slice(&(base + locator as u64).to_le_bytes());
-        (image, base, meta + 8 + CHECK_SLOT * 8)
+    #[test]
+    fn auto_never_loads_and_unknown_files_are_rejected() {
+        assert!(install(Fsr4Model::Auto, || panic!("no load")).is_ok());
+        assert!(install(Fsr4Model::Int8, || known_file(&b"unknown"[..])).is_err());
     }
 
     #[test]
-    fn the_check_slot_is_found_through_the_class_rtti() {
-        let class = PROVIDERS[1].1;
-        let (image, base, slot) = image(class);
-        assert_eq!(
-            image_size(&image),
-            Ok(0x4000),
-            "the synthetic image is PE32+"
-        );
-        let rdata = section(&image, b".rdata").expect(".rdata");
-        assert_eq!(
-            rdata,
-            Section {
-                rva: 0x1000,
-                size: 0x1000
+    fn slots_share_a_page_and_unknown_or_unreadable_targets_are_rejected() {
+        let base = 0x180000000;
+        for slot in SLOTS {
+            assert_eq!(slot % 8, 0);
+            assert!((PAGE..PAGE + PAGE_SIZE).contains(&slot));
+        }
+        let read = |addr: usize| {
+            SLOTS
+                .iter()
+                .position(|&r| base + r == addr)
+                .map(|i| base + TARGETS[i])
+        };
+        assert_eq!(verify_slots(base, read).unwrap(), TARGETS.map(|x| base + x));
+        for slot in SLOTS {
+            for bad in [None, Some(base + 1)] {
+                assert!(
+                    verify_slots(base, |addr| if addr == base + slot {
+                        bad
+                    } else {
+                        read(addr)
+                    })
+                    .is_err()
+                );
             }
-        );
-        assert_eq!(check_slot(&image, base, rdata, class), Some(slot));
-        assert_eq!(
-            check_slot(&image, base, rdata, PROVIDERS[3].1),
-            None,
-            "a class the DLL does not hold"
-        );
+        }
+    }
+
+    #[test]
+    fn failed_restore_reverts_all_four_slots_before_retry() {
+        use std::cell::Cell;
+        for retry in [true, false] {
+            let active = Cell::new(false);
+            let mut calls = 0;
+            let err = transaction(
+                |enable| active.set(enable),
+                || {
+                    calls += 1;
+                    assert_eq!(active.get(), calls == 1);
+                    calls == 2 && retry
+                },
+            )
+            .unwrap_err();
+            assert!(!active.get());
+            assert_eq!(calls, 2);
+            assert_eq!(err.contains("twice"), !retry);
+        }
+        let mut active = false;
+        transaction(|enable| active = enable, || true).unwrap();
+        assert!(active);
     }
 }
