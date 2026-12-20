@@ -34,6 +34,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `ABOVE_NORMAL` (or `NORMAL` with `SCL_PIPELINE_WAIT_PRIORITY=normal`).
   The worker restores its own baseline after the job; the existing AMD
   `raise_maker` path stays in place.
+- FSR 4 model selection with `SCL_FSR4_MODEL=auto|fp8|int8|int8_rdna2|lite`
+  (case, hyphens and spaces accepted). `auto` (the default) keeps AMD's own
+  provider choice without hooks. Only the fingerprinted 4.1.2.4555 build
+  supports explicit selection. SCL verifies all four provider slots before
+  installing checks on one page and rolls back on failure. An explicit
+  model answers yes only for its provider (`fp8` still requires AMD's FP8
+  support check). Unknown DLL versions fail gracefully with a log and leave
+  AMD's choice in place; the chosen model is logged at startup.
 
 ### Changed
 - Sparse reserved-buffer reclaim under card-memory pressure: idle chunks of

@@ -44,6 +44,7 @@ pub mod fgrecord;
 pub mod framegen;
 pub mod framewaits;
 pub mod fsr;
+mod fsr4_models;
 mod fsrfg;
 pub mod heapfeed;
 mod heaps;

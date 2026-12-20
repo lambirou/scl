@@ -11,6 +11,8 @@
 //! headed by its type and the next in the chain. The loader picks, for each
 //! effect, the newest version the device has (FSR 4 on the AMD cards that
 //! have it, else FSR 3.1); [`prepare`] says which versions it offers.
+//! `SCL_FSR4_MODEL` may pick which FSR 4 provider AMD's upscaler DLL runs
+//! ([`crate::fsr4_models`]).
 
 use std::ffi::c_void;
 use std::sync::OnceLock;
@@ -427,6 +429,21 @@ fn load() -> Result<String, String> {
             dispatch: std::mem::transmute::<usize, Dispatch>(dispatch),
         }
     };
+    // Before any version query or context creation: the upscaler DLL
+    // registers its FSR 4 providers in DllMain and runs their support checks
+    // when a context is made. Load it from SCL_FSR_PATH if needed and put
+    // SCL's checks in, or leave AMD's choice on a graceful failure.
+    match crate::fsr4_models::prepare(&folder) {
+        Ok(()) => tracing::info!(
+            model = crate::fsr4_models::chosen().short(),
+            "FSR: model selection prepared (SCL_FSR4_MODEL)"
+        ),
+        Err(why) => tracing::warn!(
+            model = crate::fsr4_models::chosen().short(),
+            %why,
+            "FSR: AMD's upscaler DLL chooses the FSR 4 model (SCL_FSR4_MODEL not applied)"
+        ),
+    }
     let _ = API.set(api);
     let names = |kind| {
         let v: Vec<String> = versions(kind).into_iter().map(|(_, name)| name).collect();
