@@ -291,7 +291,7 @@ fn upscaler(folder: &str) -> Result<usize, String> {
 
 /// Replaces one 8-byte vtable slot, restoring its page protection and flushing
 /// the instruction cache.
-fn replace_slot(at: usize, value: usize) -> Result<(), String> {
+fn replace_slot(at: usize, value: usize, rollback: usize) -> Result<(), String> {
     use windows_sys::Win32::Foundation::GetLastError;
     use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
     use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
@@ -312,6 +312,14 @@ fn replace_slot(at: usize, value: usize) -> Result<(), String> {
     unsafe { FlushInstructionCache(GetCurrentProcess(), at as *const _, size) };
     if restored == 0 {
         let error = unsafe { GetLastError() };
+        // A failed protection restore must not strand our detour. Reopen the
+        // page, put the original pointer back, and try to restore protection.
+        let mut retry_old = 0u32;
+        if unsafe { VirtualProtect(at as *const _, size, PAGE_READWRITE, &mut retry_old) } != 0 {
+            unsafe { (at as *mut usize).write_unaligned(rollback) };
+            let mut ignored = 0u32;
+            let _ = unsafe { VirtualProtect(at as *const _, size, old, &mut ignored) };
+        }
         return Err(format!("VirtualProtect restore failed (error {error})"));
     }
     Ok(())
@@ -372,11 +380,11 @@ unsafe fn hook(base: usize) -> Result<(), String> {
     let mut patched = 0usize;
     for (i, &at) in addresses.iter().enumerate() {
         ORIGINAL[i].store(originals[i], Ordering::SeqCst);
-        if let Err(why) = replace_slot(at, CHECKS[i] as usize) {
+        if let Err(why) = replace_slot(at, CHECKS[i] as usize, originals[i]) {
             // Undo the slots already replaced so no provider is left half
             // hooked and every check keeps AMD's choice.
             for j in 0..patched {
-                let _ = replace_slot(addresses[j], originals[j]);
+                let _ = replace_slot(addresses[j], originals[j], CHECKS[j] as usize);
             }
             for original in &ORIGINAL {
                 original.store(0, Ordering::SeqCst);
@@ -392,9 +400,8 @@ unsafe fn hook(base: usize) -> Result<(), String> {
     Ok(())
 }
 
-/// Applies `SCL_FSR4_MODEL`: loads the upscaler DLL if needed, hooks its four
-/// provider checks once, and keeps the first result. `auto` is the default and
-/// keeps AMD's own choice.
+/// Applies an explicit `SCL_FSR4_MODEL` selection. Auto is deliberately
+/// passive: it does not load, inspect, or hook an upscaler DLL.
 pub(crate) fn prepare(folder: &str) -> Result<(), String> {
     static ANSWER: OnceLock<Result<(), String>> = OnceLock::new();
     ANSWER
@@ -410,6 +417,9 @@ pub(crate) fn prepare(folder: &str) -> Result<(), String> {
                 Err(_) => Fsr4Model::Auto,
             };
             CHOSEN.store(model as u8, Ordering::SeqCst);
+            if model == Fsr4Model::Auto {
+                return Ok(());
+            }
             upscaler(folder).and_then(|base| {
                 // SAFETY: the DLL was just loaded, or AMD's loader loaded it,
                 // and no upscaler context exists yet to call its checks.

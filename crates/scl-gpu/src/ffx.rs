@@ -436,7 +436,7 @@ fn load() -> Result<String, String> {
     match crate::fsr4_models::prepare(&folder) {
         Ok(()) => tracing::info!(
             model = crate::fsr4_models::chosen().short(),
-            "FSR: model selection active for the FSR 4 provider checks (SCL_FSR4_MODEL)"
+            "FSR: model selection prepared (SCL_FSR4_MODEL)"
         ),
         Err(why) => tracing::warn!(
             model = crate::fsr4_models::chosen().short(),
