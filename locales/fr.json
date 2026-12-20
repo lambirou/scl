@@ -438,7 +438,7 @@
         "setting.tree_tessellation_enabled.label": "Tessellation arbres",
         "setting.upscaler.about": "Mise à l'échelle : AMD FSR (FSR 4 si disponible, sinon FSR 3.1), au lieu de celui du jeu.",
         "setting.upscaler.label": "Upscaler",
-        "setting.upscaler_mode.about": "Échelle de rendu avec FSR : natif 1 (FSR native AA), qualité 0,667, équilibré 0,58, performance 0,5, ultra perf. 0,333, au multiple de 16 pixels le plus proche.",
+        "setting.upscaler_mode.about": "Échelle de rendu avec FSR : natif 1 (FSR native AA), ultra qualité 0,77, qualité 0,667, équilibré 0,58, performance 0,5, ultra perf. 0,333, au multiple de 16 pixels le plus proche.",
         "setting.upscaler_mode.label": "Mode upscaler",
         "setting.upscaler_sharpener.about": "Filtre de netteté de l'image mise à l'échelle : AMD RCAS (par défaut) ou AMD CAS. Appliqué à chaud.",
         "setting.upscaler_sharpening.about": "Force de netteté pour FSR. Choisit le filtre dans Netteté de l'upscaler. Sans effet sur l'upscaler du jeu.",

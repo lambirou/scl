@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased] – SCL v0.7.6 P0/P1 integration (2026-12-16)
 
 ### Added
+- FSR 4 “Ultra Quality” upscaler preset at `1 / 1.3` (about `0.769`, or 77%
+  per side), available as `ultra quality` through the `F10` upscaler mode,
+  `settings.ini` (`upscaler_mode`), and `SCL_UPSCALER_SCALE`. Render sizes
+  keep rounding each side to the nearest multiple of 16 pixels.
 - Reproducible benchmark metrics: `results.csv` now records frames ≥ 50 ms
   (`slow_50`), frames ≥ 100 ms (`slow_100`) and worst frame (`max_ms`);
   `tools/benchmark_compare.py` compares median runs between two result files;

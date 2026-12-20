@@ -434,7 +434,7 @@
         "setting.tree_tessellation_enabled.label": "Tesselação de árvores",
         "setting.upscaler.about": "What upscales the picture: AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the title's own, which renders at two thirds of the output size (off).",
         "setting.upscaler.label": "Upscaler",
-        "setting.upscaler_mode.about": "Render size while FSR upscales, each side as a part of the output's: native 1 (FSR native AA), quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels.",
+        "setting.upscaler_mode.about": "Render size while FSR upscales, each side as a part of the output's: native 1 (FSR native AA), ultra quality 0.77, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels.",
         "setting.upscaler_mode.label": "Modo do upscaler",
         "setting.upscaler_sharpener.about": "Sharpening filter used on upscaled output: AMD RCAS (default) or AMD CAS. Switches live.",
         "setting.upscaler_sharpening.about": "Sharpening strength for FSR. Choose the filter under Upscaler sharpener. This setting has no effect on the title's own upscaler.",

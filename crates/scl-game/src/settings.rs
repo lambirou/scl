@@ -425,10 +425,11 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler_mode",
         page: Page::Picture,
         label: "Upscaler mode",
-        about: "Render size while FSR upscales, each side as a part of the output's: native 1 (the upscaler only smooths edges: FSR native AA), quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels.",
+        about: "Render size while FSR upscales, each side as a part of the output's: native 1 (the upscaler only smooths edges: FSR native AA), ultra quality 0.77, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels.",
         target: Target::UpscalerScale,
         choices: &[
             c("native", 1.0),
+            c("ultra quality", 1.0 / 1.3),
             c("quality", 2.0 / 3.0),
             c("balanced", 0.58),
             c("performance", 0.5),
@@ -1681,5 +1682,37 @@ mod renamed_tests {
             let tail = tail.trim_matches('_');
             assert_eq!(s.key, format!("texture_distance_{tail}"), "{}", s.label);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SETTINGS, Target};
+
+    #[test]
+    fn upscaler_mode_offers_ultra_quality_at_one_over_one_point_three() {
+        let mode = SETTINGS
+            .iter()
+            .find(|s| s.key == "upscaler_mode")
+            .expect("upscaler_mode setting exists");
+        assert_eq!(mode.target, Target::UpscalerScale);
+        let names: Vec<&str> = mode.choices.iter().map(|c| c.text).collect();
+        assert_eq!(
+            names,
+            [
+                "native",
+                "ultra quality",
+                "quality",
+                "balanced",
+                "performance",
+                "ultra performance",
+            ]
+        );
+        let ultra_quality = mode
+            .choices
+            .iter()
+            .find(|c| c.text == "ultra quality")
+            .expect("ultra quality choice exists");
+        assert!((ultra_quality.value - 1.0 / 1.3).abs() < 1e-12);
     }
 }
