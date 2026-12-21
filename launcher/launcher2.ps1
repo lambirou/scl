@@ -514,7 +514,7 @@ function Find-Update {
 function Check-Update {
     # a folder with a file no-update.txt beside the launcher is never updated (a build under test)
     if (Test-Path (Join-Path $Root 'no-update.txt')) { Say 'Updates are off in this folder (no-update.txt): it holds a build under test.'; return }
-    Say 'SCL package: updates are manual. Copy the new bin\scl.exe and bin\shader-replace from the SCL release; data, saves, options.ini and launcher.ini are kept.'; return
+    Say 'SCL package: updates are manual. Close SCL and back up the installation. Extract the entire update ZIP into the SCL folder, merging bin and replacing matching files. Keep your data, saves and settings.'; return
     $ui.Update.Content = 'Looking ...'; $win.Dispatcher.Invoke([action]{}, 'Render')
     $u = Find-Update
     $ui.Update.Content = 'Check for updates'

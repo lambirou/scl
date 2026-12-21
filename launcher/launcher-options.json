@@ -1,0 +1,3021 @@
+{
+ "tabs": [
+  {
+   "name": "Play",
+   "group": "",
+   "hidden": true,
+   "sections": [
+    {
+     "name": "Shaders",
+     "rows": [
+      {
+       "k": "pipeline_hold",
+       "src": "options",
+       "l": "Load all shaders before the start",
+       "a": "All: the start waits until every shader and pipeline is built, so none is built while you play (no stutter from them). Used before: a shorter wait at the start; the rest is built while you play.",
+       "c": [
+        "all",
+        "drawn"
+       ],
+       "names": {
+        "all": "all",
+        "drawn": "only those used before"
+       },
+       "free": false,
+       "restart": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Graphics",
+   "group": "In-game options",
+   "sections": [
+    {
+     "name": "The picture's quality (every field of the game's: All graphics options)",
+     "rows": [
+      {
+       "k": "texture_quality",
+       "src": "settings",
+       "l": "Textures",
+       "a": "Texture quality; no reader of it was found.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "texture_detail",
+       "src": "settings",
+       "l": "Texture memory",
+       "a": "Loads streamed textures one or two steps coarser to save video memory: for cards with 8 GB, or when the game stutters for lack of memory.",
+       "c": [
+        "full",
+        "1 level down",
+        "2 levels down"
+       ],
+       "free": false,
+       "restart": false,
+       "rec": "full",
+       "dflt": "full"
+      },
+      {
+       "k": "directional_shadow_quality",
+       "src": "settings",
+       "l": "Sun shadows",
+       "a": "Quality of the sun's shadows.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "local_shadow_quality",
+       "src": "settings",
+       "l": "Shadows of lamps",
+       "a": "Quality of the shadows of local lights.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "reflection_quality",
+       "src": "settings",
+       "l": "Reflections",
+       "a": "Quality of reflections.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "global_illumination_quality",
+       "src": "settings",
+       "l": "Global illumination",
+       "a": "Quality of the global illumination.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "lighting_quality",
+       "src": "settings",
+       "l": "Lighting",
+       "a": "Quality of the lighting.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "volumetrics_quality",
+       "src": "settings",
+       "l": "Volumetrics (fog, clouds)",
+       "a": "Quality of volumetric effects (fog, light shafts).",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "particle_quality",
+       "src": "settings",
+       "l": "Particles",
+       "a": "Quality of particles.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "water_quality",
+       "src": "settings",
+       "l": "Water",
+       "a": "Quality of water.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "rt_directional_shadows",
+       "src": "settings",
+       "l": "Ray-traced sun shadows",
+       "a": "Ray-traced shadows of the sun.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "rt_dynamic_shadows",
+       "src": "settings",
+       "l": "Ray-traced moving shadows",
+       "a": "Ray-traced shadows of moving objects.",
+       "c": [
+        "default",
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "motion_blur",
+       "src": "settings",
+       "l": "Motion blur",
+       "a": "Blurs fast movement like a camera does.",
+       "c": [
+        "default",
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": false
+      }
+     ]
+    },
+    {
+     "name": "Texture streaming",
+     "rows": [
+      {
+       "k": "stream_budget",
+       "src": "options",
+       "l": "Streaming memory",
+       "a": "How much card memory the game fills with streamed textures and geometry. Lower it on a card whose memory runs full (the VRAM row of the F9 panel): the game drops texture detail to fit. Too low and textures sharpen and blur in turn. The game's own is 6236 MB as Series X and 3977 MB as Series S; a number at or above it changes nothing.",
+       "c": [
+        "default",
+        "6000",
+        "5500",
+        "5000",
+        "4500",
+        "4000",
+        "3500",
+        "3000",
+        "2500",
+        "2000",
+        "1500",
+        "1000"
+       ],
+       "names": {
+        "default": "game's own",
+        "6000": "6000 MB",
+        "5500": "5500 MB",
+        "5000": "5000 MB",
+        "4500": "4500 MB",
+        "4000": "4000 MB",
+        "3500": "3500 MB",
+        "3000": "3000 MB",
+        "2500": "2500 MB",
+        "2000": "2000 MB",
+        "1500": "1500 MB",
+        "1000": "1000 MB"
+       },
+       "free": false,
+       "restart": true,
+       "custom": {
+        "pattern": "^[1-9][0-9]{2,5}$",
+        "ph": "MB, as 2750"
+       }
+      },
+      {
+       "k": "texture_streaming_quality",
+       "src": "settings",
+       "l": "Streaming quality",
+       "a": "How sharp streamed textures get before the game stops loading finer ones.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "texture_upgrades_a_frame",
+       "src": "settings",
+       "l": "Texture upgrades a frame",
+       "a": "How many textures may get sharper in one frame: more makes blurry textures clear up sooner after fast travel or a quick turn, fewer keeps the frame time steadier.",
+       "c": [
+        "default",
+        "1",
+        "2",
+        "5",
+        "10",
+        "20",
+        "40"
+       ],
+       "free": false,
+       "restart": false
+      }
+     ]
+    },
+    {
+     "name": "Screen effects (experimental: off leaves the effect out of the game's shaders)",
+     "rows": [
+      {
+       "k": "depth_of_field",
+       "src": "settings",
+       "l": "Depth of field",
+       "a": "Experimental. Off: no depth-of-field blur, everything stays in focus.",
+       "c": [
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": true,
+       "dflt": "on"
+      },
+      {
+       "k": "vignette",
+       "src": "settings",
+       "l": "Vignette",
+       "a": "Experimental. Off: the corners of the picture are not darkened (the final pass runs a little slower).",
+       "c": [
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": true,
+       "dflt": "on"
+      },
+      {
+       "k": "dark_edges",
+       "src": "settings",
+       "l": "Dark screen edges",
+       "a": "Experimental, partial: if square blocks show, turn it back on. Off: the top, bottom and sides are not darkened.",
+       "c": [
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": true,
+       "dflt": "on"
+      },
+      {
+       "k": "heat_haze",
+       "src": "settings",
+       "l": "Heat haze",
+       "a": "Experimental. Off: no shimmer of hot air over roads, engines and fires.",
+       "c": [
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": true,
+       "dflt": "on"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Display",
+   "group": "In-game options",
+   "sections": [
+    {
+     "name": "Output",
+     "rows": [
+      {
+       "k": "resolution",
+       "src": "settings",
+       "l": "Resolution",
+       "a": "The size of the picture the game makes. Higher is sharper and slower.",
+       "c": [
+        "default",
+        "3840x2160",
+        "3440x1440",
+        "2560x1440",
+        "1920x1080",
+        "1664x936",
+        "1280x720"
+       ],
+       "free": false,
+       "restart": true,
+       "names": {
+        "default": "console's own"
+       }
+      },
+      {
+       "k": "borderless",
+       "src": "settings",
+       "l": "Borderless fullscreen",
+       "a": "On: the window covers the whole monitor without a frame. Alt+Enter switches too.",
+       "c": [
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": false,
+       "dflt": "off"
+      },
+      {
+       "k": "frame_rate",
+       "src": "settings",
+       "l": "Frame-rate cap",
+       "a": "The most frames a second the game makes. Frame generation adds pictures on top of these.",
+       "c": [
+        "default",
+        "30",
+        "40",
+        "60",
+        "120",
+        "240"
+       ],
+       "free": false,
+       "restart": false,
+       "rec": "60"
+      },
+      {
+       "k": "sync_interval",
+       "src": "settings",
+       "l": "V-Sync interval",
+       "a": "How many screen refreshes each frame stays: 1 is every refresh, 2 every second one.",
+       "c": [
+        "default",
+        "1",
+        "2",
+        "3",
+        "4"
+       ],
+       "free": false,
+       "restart": false,
+       "needs": {
+        "id": "settings:frame_rate",
+        "on": [
+         "0"
+        ],
+        "why": "Only works with the frame-rate cap off, which this menu does not offer."
+       }
+      }
+     ]
+    },
+    {
+     "name": "Image",
+     "rows": [
+      {
+       "k": "gamma",
+       "src": "settings",
+       "l": "Gamma",
+       "a": "The brightness curve of the picture. The game's own value is 15 (a gamma of 2.4).",
+       "c": [
+        "default",
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16",
+        "17",
+        "18",
+        "19",
+        "20",
+        "21",
+        "22",
+        "23",
+        "24",
+        "25",
+        "26",
+        "27",
+        "28",
+        "29",
+        "30"
+       ],
+       "free": false,
+       "restart": false,
+       "slider": true
+      },
+      {
+       "k": "exposure",
+       "src": "settings",
+       "l": "Exposure (EV)",
+       "a": "Makes the finished picture brighter or darker, in steps of exposure (EV). Works at once.",
+       "c": [
+        "-1",
+        "-0.5",
+        "0",
+        "0.5",
+        "1"
+       ],
+       "free": false,
+       "restart": false,
+       "slider": true,
+       "dflt": "0"
+      }
+     ]
+    },
+    {
+     "name": "Language",
+     "rows": [
+      {
+       "k": "language",
+       "src": "settings",
+       "l": "Language",
+       "a": "The language of SCL's menus, its panel and its notes.",
+       "c": [
+        "en",
+        "de",
+        "fr",
+        "pl",
+        "tr",
+        "zh-CN",
+        "zh-TW",
+        "es",
+        "pt-BR",
+        "ru",
+        "it"
+       ],
+       "free": false,
+       "restart": false,
+       "dflt": "en"
+      }
+     ]
+    },
+    {
+     "name": "HDR",
+     "rows": [
+      {
+       "k": "hdr",
+       "src": "launcher",
+       "l": "HDR10 output",
+       "a": "An HDR10 picture on a display that Windows runs in HDR mode (Windows Settings, System, Display: Use HDR). Off, or with Windows' HDR off, the picture is SDR.",
+       "c": [
+        "off",
+        "on"
+       ],
+       "names": {},
+       "free": false,
+       "restart": true
+      },
+      {
+       "k": "hdr_paper_white",
+       "src": "launcher",
+       "l": "HDR paper white",
+       "a": "How bright white of the interface and of SDR content is in the HDR picture, in nits. Default is 150.",
+       "c": [
+        "default",
+        "100",
+        "200",
+        "250",
+        "300",
+        "400",
+        "500"
+       ],
+       "names": {
+        "default": "150"
+       },
+       "free": false,
+       "restart": true,
+       "needs": {
+        "id": "launcher:hdr",
+        "on": [
+         "on"
+        ],
+        "why": "Only with HDR10 output."
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Upscaling and frames",
+   "group": "In-game options",
+   "sections": [
+    {
+     "name": "Upscaler",
+     "rows": [
+      {
+       "k": "upscaler",
+       "src": "settings",
+       "l": "Upscaler",
+       "a": "What upscales the picture: NVIDIA DLSS or AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the game's own upscaler, which renders at two thirds of the output size (off). Auto takes DLSS where the card has it, else FSR.",
+       "c": [
+        "default",
+        "off",
+        "dlss",
+        "fsr"
+       ],
+       "free": false,
+       "restart": false,
+       "rec": "fsr",
+       "cardChoices": {
+        "dlss": "nvidia"
+       },
+       "names": {
+        "default": "auto"
+       }
+      },
+      {
+       "k": "upscaler_mode",
+       "src": "settings",
+       "l": "Upscaler mode",
+       "a": "How many pixels are rendered before upscaling: quality is sharper, performance is faster.",
+       "c": [
+        "native",
+        "ultra quality",
+        "quality",
+        "balanced",
+        "performance",
+        "ultra performance"
+       ],
+       "free": false,
+       "restart": false,
+       "needs": {
+        "id": "settings:upscaler",
+        "off": [
+         "off"
+        ],
+        "why": "Only with DLSS or FSR: the game's own upscaler is chosen."
+       },
+       "rec": "balanced",
+       "dflt": "performance"
+      },
+      {
+       "k": "upscaler_sharpening",
+       "src": "settings",
+       "l": "Upscaler sharpening",
+       "a": "Sharpening of the upscaled picture: FSR's own under FSR, NVIDIA Image Scaling's under DLSS. Nothing is sharpened with the game's own upscaler.",
+       "c": [
+        "off",
+        "0.2",
+        "0.4",
+        "0.6",
+        "0.8",
+        "1"
+       ],
+       "free": false,
+       "restart": false,
+       "needs": {
+        "id": "settings:upscaler",
+        "off": [
+         "off"
+        ],
+        "why": "Only with DLSS or FSR: the game's own upscaler is chosen."
+       },
+       "slider": true,
+       "dflt": "off"
+      },
+      {
+       "k": "scaling_mode",
+       "src": "settings",
+       "l": "Game's own render scale",
+       "a": "How large the game renders inside before its own upscaler enlarges the picture. Does nothing while DLSS or FSR upscales: then Upscaler mode decides the size.",
+       "c": [
+        "default"
+       ],
+       "free": true,
+       "restart": false,
+       "needs": {
+        "id": "settings:upscaler",
+        "on": [
+         "off"
+        ],
+        "why": "Does nothing while DLSS or FSR upscales: Upscaler mode decides the size then."
+       }
+      }
+     ]
+    },
+    {
+     "name": "Detail",
+     "rows": [
+      {
+       "k": "taa",
+       "src": "settings",
+       "l": "Temporal anti-aliasing",
+       "a": "The game's temporal anti-aliasing: 0 turns it off, 1 is the game's own. Auto keeps the game's own and switches it off while DLSS or FSR upscales.",
+       "c": [
+        "default",
+        "0",
+        "1",
+        "2"
+       ],
+       "free": false,
+       "restart": false,
+       "names": {
+        "default": "auto"
+       }
+      },
+      {
+       "k": "texture_detail",
+       "src": "settings",
+       "l": "Texture detail",
+       "a": "Loads streamed textures one or two steps coarser to save video memory: for cards with 8 GB, or when the game stutters for lack of memory.",
+       "c": [
+        "full",
+        "1 level down",
+        "2 levels down"
+       ],
+       "free": false,
+       "restart": false,
+       "rec": "full",
+       "dflt": "full"
+      }
+     ]
+    },
+    {
+     "name": "Frame generation",
+     "rows": [
+      {
+       "k": "frame_generation",
+       "src": "settings",
+       "l": "Frame generation",
+       "a": "Pictures generated between the game's frames: one to five for each (2x to 6x; FSR makes one). Needs DLSS or FSR upscaling.",
+       "c": [
+        "off",
+        "2x",
+        "3x",
+        "4x",
+        "5x",
+        "6x"
+       ],
+       "free": false,
+       "restart": false,
+       "dflt": "off"
+      },
+      {
+       "k": "frame_generator",
+       "src": "settings",
+       "l": "Frame generator",
+       "a": "What makes the generated pictures: FSR, Intel XeSS, or DLSS on NVIDIA cards.",
+       "c": [
+        "default",
+        "dlss",
+        "fsr",
+        "xess"
+       ],
+       "free": false,
+       "restart": false,
+       "needs": {
+        "id": "settings:frame_generation",
+        "off": [
+         "off"
+        ],
+        "why": "Frame generation is off."
+       },
+       "cardChoices": {
+        "dlss": "nvidia"
+       },
+       "names": {
+        "default": "auto"
+       }
+      }
+     ]
+    },
+    {
+     "name": "Latency",
+     "rows": [
+      {
+       "k": "reflex",
+       "src": "settings",
+       "l": "NVIDIA Reflex",
+       "a": "The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. Boost also holds the card at its highest clock. NVIDIA cards.",
+       "c": [
+        "off",
+        "on",
+        "boost"
+       ],
+       "free": false,
+       "restart": false,
+       "card": "nvidia",
+       "dflt": "on"
+      },
+      {
+       "k": "antilag2",
+       "src": "settings",
+       "l": "AMD Anti-Lag 2",
+       "a": "AMD's low-latency mode: what you do shows sooner on screen. Off by itself while frame generation runs.",
+       "c": [
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": false,
+       "rec": "on",
+       "card": "amd",
+       "dflt": "off"
+      }
+     ]
+    },
+    {
+     "name": "Motion blur",
+     "rows": [
+      {
+       "k": "motion_blur",
+       "src": "settings",
+       "l": "Motion blur",
+       "a": "Blurs fast movement like a camera does.",
+       "c": [
+        "default",
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "motion_blur_limit",
+       "src": "settings",
+       "l": "Motion blur limit",
+       "a": "The longest blur trail, in pixels.",
+       "c": [
+        "default",
+        "4",
+        "8",
+        "12",
+        "16",
+        "24",
+        "32"
+       ],
+       "free": false,
+       "restart": false,
+       "needs": {
+        "id": "settings:motion_blur",
+        "off": [
+         "off"
+        ],
+        "why": "Motion blur is off."
+       }
+      },
+      {
+       "k": "motion_blur_scale",
+       "src": "settings",
+       "l": "Motion blur scale",
+       "a": "How strong the blur is: 1 is the game's own.",
+       "c": [
+        "default",
+        "0.25",
+        "0.5",
+        "0.75",
+        "1",
+        "1.5",
+        "2"
+       ],
+       "free": false,
+       "restart": false,
+       "needs": {
+        "id": "settings:motion_blur",
+        "off": [
+         "off"
+        ],
+        "why": "Motion blur is off."
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Controls",
+   "group": "In-game options",
+   "sections": [
+    {
+     "name": "Camera",
+     "rows": [
+      {
+       "k": "first_person",
+       "src": "settings",
+       "l": "First-person view",
+       "a": "The view from the character's eyes, on foot and driving. F7 switches it too.",
+       "c": [
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": false,
+       "dflt": "off"
+      }
+     ]
+    },
+    {
+     "name": "Prompts",
+     "rows": [
+      {
+       "k": "prompts",
+       "src": "options",
+       "l": "Button prompts",
+       "a": "Which buttons the game shows in its hints. Auto follows the device used last.",
+       "c": [
+        "auto",
+        "keys",
+        "playstation",
+        "xbox"
+       ],
+       "names": {
+        "auto": "auto",
+        "keys": "keyboard",
+        "playstation": "PlayStation",
+        "xbox": "Xbox"
+       },
+       "free": false,
+       "restart": false
+      }
+     ]
+    },
+    {
+     "name": "Keys on foot (several keys: separate with commas; none unbinds)",
+     "rows": [
+      {
+       "k": "move_up",
+       "src": "controls",
+       "l": "Move forward / Gas",
+       "a": "Move forward on foot. Gas in a vehicle only with Keyboard driving on (Vehicle section; applies after a restart); otherwise LMB.",
+       "c": [],
+       "free": true,
+       "ph": "W",
+       "restart": false,
+       "phModern": "W"
+      },
+      {
+       "k": "move_down",
+       "src": "controls",
+       "l": "Move backward / Brake",
+       "a": "Move backward on foot. Brake/reverse in a vehicle only with Keyboard driving on (Vehicle section; applies after a restart); otherwise RMB.",
+       "c": [],
+       "free": true,
+       "ph": "S",
+       "restart": false,
+       "phModern": "S"
+      },
+      {
+       "k": "move_left",
+       "src": "controls",
+       "l": "Move left / Steer left",
+       "a": "Strafe left on foot, or steer left in a vehicle.",
+       "c": [],
+       "free": true,
+       "ph": "A",
+       "restart": false,
+       "phModern": "A"
+      },
+      {
+       "k": "move_right",
+       "src": "controls",
+       "l": "Move right / Steer right",
+       "a": "Strafe right on foot, or steer right in a vehicle.",
+       "c": [],
+       "free": true,
+       "ph": "D",
+       "restart": false,
+       "phModern": "D"
+      },
+      {
+       "k": "walk",
+       "src": "controls",
+       "l": "Walk (hold)",
+       "a": "Hold to walk slowly: the left stick is shortened to walk_scale (SCL_WALK_SCALE, 0.4). Unbound unless set here or by SCL_WALK_KEY.",
+       "c": [],
+       "free": true,
+       "ph": "G",
+       "restart": false,
+       "phModern": "none"
+      },
+      {
+       "k": "crouch",
+       "src": "controls",
+       "l": "Sprint / Horn (LS)",
+       "a": "Default game layout: sprint on foot, horn in vehicles.",
+       "c": [],
+       "free": true,
+       "ph": "SHIFT",
+       "restart": false,
+       "phModern": "Ctrl"
+      },
+      {
+       "k": "sprint",
+       "src": "controls",
+       "l": "Jump / Confirm (A)",
+       "a": "Default game layout: jump on foot, confirm in menus, handbrake in vehicles.",
+       "c": [],
+       "free": true,
+       "ph": "SPACE",
+       "restart": false,
+       "phModern": "Shift"
+      },
+      {
+       "k": "reload",
+       "src": "controls",
+       "l": "Crouch / Back (B)",
+       "a": "Default game layout: crouch on foot and go back in menus.",
+       "c": [],
+       "free": true,
+       "ph": "CTRL",
+       "restart": false,
+       "phModern": "R"
+      },
+      {
+       "k": "cover",
+       "src": "controls",
+       "l": "Cover / Next inventory (RB)",
+       "a": "Take cover on foot, switch inventory panels while holding the wheel key, fire from vehicles.",
+       "c": [],
+       "free": true,
+       "ph": "Q, MOUSE3",
+       "restart": false,
+       "phModern": "Q"
+      },
+      {
+       "k": "enter_vehicle",
+       "src": "controls",
+       "l": "Enter / Hijack (Y)",
+       "a": "Xbox Y: enter, hijack, or exit vehicles.",
+       "c": [],
+       "free": true,
+       "ph": "F, E",
+       "restart": false,
+       "phModern": "F"
+      },
+      {
+       "k": "interact",
+       "src": "controls",
+       "l": "Interact (D-pad Right)",
+       "a": "Context interact action (also drives D-pad Right).",
+       "c": [],
+       "free": true,
+       "ph": "none",
+       "restart": false,
+       "phModern": "E"
+      }
+     ]
+    },
+    {
+     "name": "Keys for combat",
+     "rows": [
+      {
+       "k": "shoot_key",
+       "src": "controls",
+       "l": "Shoot fallback (RT)",
+       "a": "Keyboard fallback for Right Trigger (LMB always fires/accelerates).",
+       "c": [],
+       "free": true,
+       "ph": "X",
+       "restart": false,
+       "phModern": "X"
+      },
+      {
+       "k": "aim_key",
+       "src": "controls",
+       "l": "Aim fallback (LT)",
+       "a": "Keyboard fallback for Left Trigger (RMB always aims/brakes).",
+       "c": [],
+       "free": true,
+       "ph": "Z",
+       "restart": false,
+       "phModern": "Z"
+      },
+      {
+       "k": "jump",
+       "src": "controls",
+       "l": "Melee (X)",
+       "a": "Default game layout: melee on foot and contextual actions.",
+       "c": [],
+       "free": true,
+       "ph": "B",
+       "restart": false,
+       "phModern": "Space"
+      },
+      {
+       "k": "weapon_wheel",
+       "src": "controls",
+       "l": "Weapon wheel (LB)",
+       "a": "Left bumper: hold to open the weapon/item wheel.",
+       "c": [],
+       "free": true,
+       "ph": "TAB",
+       "restart": false,
+       "phModern": "Tab"
+      },
+      {
+       "k": "focus",
+       "src": "controls",
+       "l": "Focus / Special (LS+RS)",
+       "a": "Presses LS + RS together in one button (CapsLock, Mouse4, Mouse5, or any key).",
+       "c": [],
+       "free": true,
+       "ph": "CAPSLOCK",
+       "restart": false,
+       "phModern": "CapsLock"
+      }
+     ]
+    },
+    {
+     "name": "Keys in a vehicle",
+     "rows": [
+      {
+       "k": "handbrake",
+       "src": "controls",
+       "l": "Driving handbrake (A)",
+       "a": "Vehicle handbrake when keyboard_driving=1 (yields to X in Cinematic Camera for Auto Drive).",
+       "c": [],
+       "free": true,
+       "ph": "SPACE",
+       "restart": false,
+       "phModern": "Space"
+      },
+      {
+       "k": "horn",
+       "src": "controls",
+       "l": "Horn (in vehicle)",
+       "a": "Hold to sound the horn while driving (presses LS; needs keyboard_driving). Replaces that key's on-foot action in a vehicle. Unbound by default.",
+       "c": [],
+       "free": true,
+       "ph": "G",
+       "restart": false,
+       "phModern": "none"
+      },
+      {
+       "k": "radio_wheel",
+       "src": "controls",
+       "l": "Radio / vehicle menu (in vehicle)",
+       "a": "While driving (keyboard_driving): D-pad Left, which is radio on foot and the indicator / vehicle menu at the wheel. Replaces that key's on-foot action in a vehicle. Unbound by default.",
+       "c": [],
+       "free": true,
+       "ph": "Q",
+       "restart": false,
+       "phModern": "none"
+      },
+      {
+       "k": "headlights",
+       "src": "controls",
+       "l": "Headlights (in vehicle)",
+       "a": "While driving (keyboard_driving): toggles headlights (presses B; also duck if held). Replaces that key's on-foot action in a vehicle. Unbound by default.",
+       "c": [],
+       "free": true,
+       "ph": "H",
+       "restart": false,
+       "phModern": "none"
+      }
+     ]
+    },
+    {
+     "name": "Keys for camera and view",
+     "rows": [
+      {
+       "k": "look_behind",
+       "src": "controls",
+       "l": "Look behind (RS)",
+       "a": "Right stick click: look behind you. An unassigned middle click also sends this input.",
+       "c": [],
+       "free": true,
+       "ph": "C",
+       "restart": false,
+       "phModern": "C"
+      },
+      {
+       "k": "view",
+       "src": "controls",
+       "l": "Camera / View (Back)",
+       "a": "Cycle camera distance or view mode.",
+       "c": [],
+       "free": true,
+       "ph": "V, M",
+       "restart": false,
+       "phModern": "V"
+      },
+      {
+       "k": "right_stick_mouse",
+       "src": "controls",
+       "l": "Mouse -> Right stick",
+       "a": "Hold under SCL_MOUSE_CAMERA=direct to steer the 360-degree Right Stick with mouse (minigames).",
+       "c": [],
+       "free": true,
+       "ph": "ALT",
+       "restart": false,
+       "phModern": "Alt"
+      }
+     ]
+    },
+    {
+     "name": "Keys for menus and the D-pad",
+     "rows": [
+      {
+       "k": "menu",
+       "src": "controls",
+       "l": "Pause / Menu (Start)",
+       "a": "Open the pause menu.",
+       "c": [],
+       "free": true,
+       "ph": "ESC",
+       "restart": false,
+       "phModern": "Esc"
+      },
+      {
+       "k": "dpad_up",
+       "src": "controls",
+       "l": "D-pad Up (Phone)",
+       "a": "D-pad Up: phone / menu up.",
+       "c": [],
+       "free": true,
+       "ph": "UP, T",
+       "restart": false,
+       "phModern": "Up"
+      },
+      {
+       "k": "dpad_down",
+       "src": "controls",
+       "l": "D-pad Down",
+       "a": "D-pad Down: character switch / menu down.",
+       "c": [],
+       "free": true,
+       "ph": "DOWN",
+       "restart": false,
+       "phModern": "Down"
+      },
+      {
+       "k": "dpad_left",
+       "src": "controls",
+       "l": "D-pad Left",
+       "a": "D-pad Left: context action / menu left.",
+       "c": [],
+       "free": true,
+       "ph": "LEFT",
+       "restart": false,
+       "phModern": "Left"
+      },
+      {
+       "k": "dpad_right",
+       "src": "controls",
+       "l": "D-pad Right",
+       "a": "D-pad Right: interact / menu right.",
+       "c": [],
+       "free": true,
+       "ph": "RIGHT",
+       "restart": false,
+       "phModern": "Right"
+      }
+     ]
+    },
+    {
+     "name": "Keys in an aircraft",
+     "rows": [
+      {
+       "k": "flight_throttle_up",
+       "src": "controls",
+       "l": "Aircraft: throttle up / climb",
+       "a": "Pilot seat only: plane throttle, helicopter climb (Right Trigger). Replaces the key's normal action while flying. Unbound by default (Classic PC profile: Num+).",
+       "c": [],
+       "free": true,
+       "ph": "NUMADD",
+       "restart": false,
+       "phModern": "none"
+      },
+      {
+       "k": "flight_throttle_down",
+       "src": "controls",
+       "l": "Aircraft: throttle down / descend",
+       "a": "Pilot seat only: plane brake / reverse, helicopter descend (Left Trigger). Unbound by default (Classic PC profile: Num-).",
+       "c": [],
+       "free": true,
+       "ph": "NUMSUBTRACT",
+       "restart": false,
+       "phModern": "none"
+      },
+      {
+       "k": "flight_pitch_up",
+       "src": "controls",
+       "l": "Aircraft: pitch back (nose up)",
+       "a": "Pilot seat only: left stick back (lift off / climb). Unbound by default (Classic PC profile: S, Num5).",
+       "c": [],
+       "free": true,
+       "ph": "S, NUM5",
+       "restart": false,
+       "phModern": "none"
+      },
+      {
+       "k": "flight_pitch_down",
+       "src": "controls",
+       "l": "Aircraft: pitch forward (nose down)",
+       "a": "Pilot seat only: left stick forward. Unbound by default (Classic PC profile: W, Num8).",
+       "c": [],
+       "free": true,
+       "ph": "W, NUM8",
+       "restart": false,
+       "phModern": "none"
+      },
+      {
+       "k": "flight_roll_left",
+       "src": "controls",
+       "l": "Aircraft: roll left",
+       "a": "Pilot seat only: left stick left. Unbound by default (Classic PC profile: A, Num4).",
+       "c": [],
+       "free": true,
+       "ph": "A, NUM4",
+       "restart": false,
+       "phModern": "none"
+      },
+      {
+       "k": "flight_roll_right",
+       "src": "controls",
+       "l": "Aircraft: roll right",
+       "a": "Pilot seat only: left stick right. Unbound by default (Classic PC profile: D, Num6).",
+       "c": [],
+       "free": true,
+       "ph": "D, NUM6",
+       "restart": false,
+       "phModern": "none"
+      },
+      {
+       "k": "flight_yaw_left",
+       "src": "controls",
+       "l": "Aircraft: yaw left (X)",
+       "a": "Pilot seat only: yaw / rudder left (sends X, the game's aircraft scheme). Unbound by default (Classic PC profile: Q, Num7).",
+       "c": [],
+       "free": true,
+       "ph": "Q, NUM7",
+       "restart": false,
+       "phModern": "none"
+      },
+      {
+       "k": "flight_yaw_right",
+       "src": "controls",
+       "l": "Aircraft: yaw right (B)",
+       "a": "Pilot seat only: yaw / rudder right (sends B, the game's aircraft scheme). Unbound by default (Classic PC profile: E, Num9).",
+       "c": [],
+       "free": true,
+       "ph": "E, NUM9",
+       "restart": false,
+       "phModern": "none"
+      },
+      {
+       "k": "flight_fire",
+       "src": "controls",
+       "l": "Aircraft: fire (RB)",
+       "a": "Pilot seat only: fire the aircraft's weapons (sends RB, the game's aircraft scheme). Unbound by default (Classic PC profile: Space, Num0).",
+       "c": [],
+       "free": true,
+       "ph": "SPACE, NUM0",
+       "restart": false,
+       "phModern": "none"
+      },
+      {
+       "k": "flight_gear",
+       "src": "controls",
+       "l": "Aircraft: landing gear (L3)",
+       "a": "Pilot seat only: landing gear (sends Left Stick click). Unbound by default (Classic PC profile: G).",
+       "c": [],
+       "free": true,
+       "ph": "G",
+       "restart": false,
+       "phModern": "none"
+      }
+     ]
+    },
+    {
+     "name": "Keys for puzzles",
+     "rows": [
+      {
+       "k": "left_stick_drag",
+       "src": "controls",
+       "l": "Puzzle drag: left stick (hold)",
+       "a": "For left-stick puzzles, hold the binding and move the mouse. Releasing it centers the stick. Classic PC uses Mouse4.",
+       "c": [],
+       "free": true,
+       "ph": "MOUSE4",
+       "restart": false,
+       "phModern": "none"
+      },
+      {
+       "k": "right_stick_drag",
+       "src": "controls",
+       "l": "Puzzle drag: right stick (R icon)",
+       "a": "When a puzzle shows the R stick icon, hold R or Mouse5 and move the mouse. Releasing it centers the stick. The binding can be changed here.",
+       "c": [],
+       "free": true,
+       "ph": "R, MOUSE5",
+       "restart": false,
+       "phModern": "none"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "All graphics options",
+   "group": "In-game options",
+   "sections": [
+    {
+     "name": "Lighting and reflections",
+     "rows": [
+      {
+       "k": "global_illumination_quality",
+       "src": "settings",
+       "l": "Global illumination quality",
+       "a": "Quality of the global illumination.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "lighting_quality",
+       "src": "settings",
+       "l": "Lighting quality",
+       "a": "Quality of the lighting.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "mirror_quality",
+       "src": "settings",
+       "l": "Mirror quality",
+       "a": "Quality of mirror reflections.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "reflection_quality",
+       "src": "settings",
+       "l": "Reflection quality",
+       "a": "Quality of reflections.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "subsurface_scatter_quality",
+       "src": "settings",
+       "l": "Subsurface scattering",
+       "a": "Quality of subsurface scattering (skin and the like).",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "ssro_sample_count",
+       "src": "settings",
+       "l": "Screen-space samples",
+       "a": "Samples of the screen-space reflection and occlusion.",
+       "c": [
+        "default",
+        "1",
+        "2",
+        "4",
+        "8"
+       ],
+       "free": false,
+       "restart": false
+      }
+     ]
+    },
+    {
+     "name": "World detail",
+     "rows": [
+      {
+       "k": "particle_quality",
+       "src": "settings",
+       "l": "Particle quality",
+       "a": "Quality of particles.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "tessellation",
+       "src": "settings",
+       "l": "Tessellation",
+       "a": "Tessellation level.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "damage_models_enabled",
+       "src": "settings",
+       "l": "Damage models",
+       "a": "Damage models of vehicles and objects.",
+       "c": [
+        "default",
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "decal_quality",
+       "src": "settings",
+       "l": "Decal quality",
+       "a": "Quality of decals.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "deepsurface_quality",
+       "src": "settings",
+       "l": "Deep surface quality",
+       "a": "Quality of deep surfaces (snow, mud, sand that deforms).",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "grass_lod",
+       "src": "settings",
+       "l": "Grass detail distance",
+       "a": "Distance scale of grass detail.",
+       "c": [
+        "default",
+        "0.25",
+        "0.5",
+        "0.75",
+        "1",
+        "1.5",
+        "2",
+        "4"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "object_detail_distance",
+       "src": "settings",
+       "l": "Object detail distance",
+       "a": "Distance scale of object detail.",
+       "c": [
+        "default",
+        "0.25",
+        "0.5",
+        "0.75",
+        "1",
+        "1.5",
+        "2",
+        "4"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "tree_tessellation_enabled",
+       "src": "settings",
+       "l": "Tree tessellation",
+       "a": "Tessellation of trees.",
+       "c": [
+        "default",
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "vehicle_lod_bias",
+       "src": "settings",
+       "l": "Vehicle detail bias",
+       "a": "Detail bias of vehicles.",
+       "c": [
+        "default",
+        "-1",
+        "-0.5",
+        "0",
+        "0.5",
+        "1"
+       ],
+       "free": false,
+       "restart": false
+      }
+     ]
+    },
+    {
+     "name": "Hair and fur",
+     "rows": [
+      {
+       "k": "fur_display_quality",
+       "src": "settings",
+       "l": "Fur display quality",
+       "a": "Quality of fur.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "hair_gpu_memory_budget",
+       "src": "settings",
+       "l": "Hair memory budget",
+       "a": "Memory budget of hair on the card.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "hair_simulation_quality",
+       "src": "settings",
+       "l": "Hair simulation quality",
+       "a": "Quality of the hair simulation.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      }
+     ]
+    },
+    {
+     "name": "Other quality",
+     "rows": [
+      {
+       "k": "desired_fps",
+       "src": "settings",
+       "l": "Desired frame rate",
+       "a": "A frame rate the title keeps beside the cap; no reader of it was found.",
+       "c": [
+        "default",
+        "30",
+        "40",
+        "60"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "graphics_quality_preset",
+       "src": "settings",
+       "l": "Graphics quality preset",
+       "a": "The title's graphics preset number; no reader of it was found.",
+       "c": [
+        "default",
+        "0",
+        "1",
+        "2",
+        "3"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "async_compute_enabled",
+       "src": "settings",
+       "l": "Asynchronous compute",
+       "a": "Lets the title run work on its asynchronous compute queue.",
+       "c": [
+        "default",
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "alpha_transmission",
+       "src": "settings",
+       "l": "Light through thin surfaces",
+       "a": "Quality of light through thin surfaces (leaves, cloth).",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "bvh_quality",
+       "src": "settings",
+       "l": "Ray-tracing structure quality",
+       "a": "Quality of the ray-tracing structures.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "small_cull_threshold",
+       "src": "settings",
+       "l": "Small object cull size",
+       "a": "Size under which small objects are not drawn.",
+       "c": [
+        "default",
+        "0",
+        "0.5",
+        "1",
+        "2",
+        "4"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "lens_flares_screen_res_div_exponent",
+       "src": "settings",
+       "l": "Lens flare resolution shift",
+       "a": "Resolution of lens flares, as a power-of-two division of the screen.",
+       "c": [
+        "default",
+        "0",
+        "1",
+        "2",
+        "3",
+        "4"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "pom_quality",
+       "src": "settings",
+       "l": "Parallax occlusion quality",
+       "a": "Quality of parallax occlusion mapping.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "sharpen_intensity",
+       "src": "settings",
+       "l": "Sharpening strength (adv.)",
+       "a": "A second sharpening strength, of the advanced part; no reader of it was found.",
+       "c": [
+        "default",
+        "0",
+        "0.25",
+        "0.5",
+        "0.75",
+        "1",
+        "1.25",
+        "1.5",
+        "2"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "transfer_queues_enabled",
+       "src": "settings",
+       "l": "Transfer queues",
+       "a": "Lets the title use its transfer queues.",
+       "c": [
+        "default",
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "tree_quality",
+       "src": "settings",
+       "l": "Tree quality",
+       "a": "Quality of trees.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "imposter_quality",
+       "src": "settings",
+       "l": "Imposter quality",
+       "a": "Quality of imposters (flat stand-ins for distant objects).",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "vehicle_hd_count",
+       "src": "settings",
+       "l": "High-detail vehicles",
+       "a": "Vehicles in high detail at once.",
+       "c": [
+        "default",
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "6",
+        "8"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "map_msaa",
+       "src": "settings",
+       "l": "Map multisampling",
+       "a": "Multisampling of the map.",
+       "c": [
+        "default",
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "vrs_enabled",
+       "src": "settings",
+       "l": "Variable-rate shading",
+       "a": "Variable-rate shading.",
+       "c": [
+        "default",
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "timecycle_quality",
+       "src": "settings",
+       "l": "Time-of-day quality",
+       "a": "Quality of the time-of-day effects.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      }
+     ]
+    },
+    {
+     "name": "Shadows",
+     "rows": [
+      {
+       "k": "directional_shadow_quality",
+       "src": "settings",
+       "l": "Sun shadow quality",
+       "a": "Quality of the sun's shadows.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "local_shadow_quality",
+       "src": "settings",
+       "l": "Local shadow quality",
+       "a": "Quality of the shadows of local lights.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "directional_screen_space_shadow_quality",
+       "src": "settings",
+       "l": "Sun screen-space shadows",
+       "a": "Quality of the sun's screen-space shadows.",
+       "c": [
+        "default",
+        "0",
+        "1",
+        "2",
+        "3"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "rt_directional_shadows",
+       "src": "settings",
+       "l": "Ray-traced sun shadows",
+       "a": "Ray-traced shadows of the sun.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "rt_local_shadows",
+       "src": "settings",
+       "l": "Ray-traced local shadows",
+       "a": "Ray-traced shadows of local lights.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "rt_lod_light_shadows",
+       "src": "settings",
+       "l": "Ray-traced distant lights",
+       "a": "Ray-traced shadows of distant lights.",
+       "c": [
+        "default",
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "rt_dynamic_shadows",
+       "src": "settings",
+       "l": "Ray-traced moving shadows",
+       "a": "Ray-traced shadows of moving objects.",
+       "c": [
+        "default",
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "shadow_alpha_shadow_quality",
+       "src": "settings",
+       "l": "See-through shadow quality",
+       "a": "Quality of shadows of see-through surfaces.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "shadow_alpha_tinted_shadows",
+       "src": "settings",
+       "l": "Tinted see-through shadows",
+       "a": "Tinted shadows of see-through surfaces.",
+       "c": [
+        "default",
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "shadow_grass_shadows",
+       "src": "settings",
+       "l": "Grass shadows",
+       "a": "Quality of grass shadows.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "shadow_long_shadows",
+       "src": "settings",
+       "l": "Long shadows",
+       "a": "Long shadows.",
+       "c": [
+        "default",
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "shadow_particle_shadows",
+       "src": "settings",
+       "l": "Particle shadows",
+       "a": "Shadows of particles.",
+       "c": [
+        "default",
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "shadow_soft_shadows",
+       "src": "settings",
+       "l": "Soft shadows",
+       "a": "Soft shadows.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "world_height_shadow_quality",
+       "src": "settings",
+       "l": "Height-map shadow quality",
+       "a": "Quality of the world height-map shadows.",
+       "c": [
+        "default",
+        "0",
+        "1",
+        "2",
+        "3"
+       ],
+       "free": false,
+       "restart": false
+      }
+     ]
+    },
+    {
+     "name": "Textures",
+     "rows": [
+      {
+       "k": "texture_quality",
+       "src": "settings",
+       "l": "Texture quality",
+       "a": "Texture quality; no reader of it was found.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "decoration_texture_shift",
+       "src": "settings",
+       "l": "Decoration texture shift",
+       "a": "Resolution of decoration textures, as a power-of-two shift down.",
+       "c": [
+        "default",
+        "0",
+        "1",
+        "2",
+        "3"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "texture_distance_all",
+       "src": "settings",
+       "l": "Texture distance, all",
+       "a": "Texture detail distance scale, all textures.",
+       "c": [
+        "default",
+        "0.25",
+        "0.5",
+        "0.75",
+        "1",
+        "1.5",
+        "2",
+        "4"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "texture_distance_high_mat",
+       "src": "settings",
+       "l": "Texture distance, high mat.",
+       "a": "Texture detail distance scale, high-detail materials.",
+       "c": [
+        "default",
+        "0.0625",
+        "0.125",
+        "0.1875",
+        "0.25",
+        "0.375",
+        "0.5",
+        "1"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "texture_distance_medium_mat",
+       "src": "settings",
+       "l": "Texture distance, medium mat.",
+       "a": "Texture detail distance scale, medium-detail materials.",
+       "c": [
+        "default",
+        "0.125",
+        "0.25",
+        "0.375",
+        "0.5",
+        "0.75",
+        "1",
+        "2"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "texture_distance_low_mat",
+       "src": "settings",
+       "l": "Texture distance, low mat.",
+       "a": "Texture detail distance scale, low-detail materials.",
+       "c": [
+        "default",
+        "0.25",
+        "0.5",
+        "0.75",
+        "1",
+        "1.5",
+        "2",
+        "4"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "texture_distance_buildings",
+       "src": "settings",
+       "l": "Texture distance, buildings",
+       "a": "Texture detail distance scale, buildings.",
+       "c": [
+        "default",
+        "0.25",
+        "0.5",
+        "0.75",
+        "1",
+        "1.5",
+        "2",
+        "4"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "texture_distance_objects",
+       "src": "settings",
+       "l": "Texture distance, objects",
+       "a": "Texture detail distance scale, objects.",
+       "c": [
+        "default",
+        "0.25",
+        "0.5",
+        "0.75",
+        "1",
+        "1.5",
+        "2",
+        "4"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "texture_distance_hd_models",
+       "src": "settings",
+       "l": "Texture distance, HD models",
+       "a": "Texture detail distance scale, high-detail models.",
+       "c": [
+        "default",
+        "0.25",
+        "0.5",
+        "0.75",
+        "1",
+        "1.5",
+        "2",
+        "4"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "texture_distance_lone_hd",
+       "src": "settings",
+       "l": "Texture distance, lone HD",
+       "a": "Texture detail distance scale, high-detail models without a parent.",
+       "c": [
+        "default",
+        "0.25",
+        "0.5",
+        "0.75",
+        "1",
+        "1.5",
+        "2",
+        "4"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "texture_distance_distant",
+       "src": "settings",
+       "l": "Texture distance, distant",
+       "a": "Texture detail distance scale, distant models.",
+       "c": [
+        "default",
+        "0.5",
+        "1",
+        "1.5",
+        "2",
+        "3",
+        "4",
+        "8"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "texture_distance_far_1",
+       "src": "settings",
+       "l": "Texture distance, far 1",
+       "a": "Texture detail distance scale, far models, level 1.",
+       "c": [
+        "default",
+        "1",
+        "2",
+        "3",
+        "4",
+        "6",
+        "8",
+        "16"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "texture_distance_far_2",
+       "src": "settings",
+       "l": "Texture distance, far 2",
+       "a": "Texture detail distance scale, far models, level 2.",
+       "c": [
+        "default",
+        "2",
+        "4",
+        "6",
+        "8",
+        "12",
+        "16",
+        "32"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "texture_distance_far_3",
+       "src": "settings",
+       "l": "Texture distance, far 3",
+       "a": "Texture detail distance scale, far models, level 3.",
+       "c": [
+        "default",
+        "4",
+        "8",
+        "12",
+        "16",
+        "24",
+        "32",
+        "64"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "texture_distance_far_4",
+       "src": "settings",
+       "l": "Texture distance, far 4",
+       "a": "Texture detail distance scale, far models, level 4.",
+       "c": [
+        "default",
+        "8",
+        "16",
+        "24",
+        "32",
+        "48",
+        "64",
+        "128"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "texture_upgrades_a_frame",
+       "src": "settings",
+       "l": "Texture upgrades a frame",
+       "a": "Texture detail upgrades the streamer makes a frame at most.",
+       "c": [
+        "default",
+        "1",
+        "2",
+        "5",
+        "10",
+        "20",
+        "40"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "texture_streaming_quality",
+       "src": "settings",
+       "l": "Texture streaming quality",
+       "a": "Quality of texture streaming.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "people_texture_limit",
+       "src": "settings",
+       "l": "People texture limit",
+       "a": "Highest texture quality of people.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "people_props_texture_limit",
+       "src": "settings",
+       "l": "People props texture limit",
+       "a": "Highest texture quality of people's props.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "vehicle_texture_limit",
+       "src": "settings",
+       "l": "Vehicle texture limit",
+       "a": "Highest texture quality of vehicles.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "weapon_texture_limit",
+       "src": "settings",
+       "l": "Weapon texture limit",
+       "a": "Highest texture quality of weapons.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "texture_level_bias",
+       "src": "settings",
+       "l": "Texture level bias",
+       "a": "Texture level bias added by hand (below 0 sharper, above 0 blurrier).",
+       "c": [
+        "default",
+        "-2",
+        "-1",
+        "-0.5",
+        "0",
+        "0.5",
+        "1"
+       ],
+       "free": false,
+       "restart": false
+      }
+     ]
+    },
+    {
+     "name": "Water",
+     "rows": [
+      {
+       "k": "volumetrics_quality",
+       "src": "settings",
+       "l": "Volumetrics quality",
+       "a": "Quality of volumetric effects (fog, light shafts).",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "water_quality",
+       "src": "settings",
+       "l": "Water quality",
+       "a": "Quality of water.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "volumetrics_lighting_quality",
+       "src": "settings",
+       "l": "Volumetric lighting quality",
+       "a": "Quality of the lighting of volumetric effects.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "volumetrics_raymarch_resolution_unclamped",
+       "src": "settings",
+       "l": "Volumetric full resolution",
+       "a": "Ray marching of volumetric effects at an unclamped resolution.",
+       "c": [
+        "default",
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "water_lighting_quality",
+       "src": "settings",
+       "l": "Water lighting quality",
+       "a": "Quality of the lighting of water.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "water_reflection_res_x",
+       "src": "settings",
+       "l": "Water reflection width",
+       "a": "Width of the water reflection.",
+       "c": [
+        "default",
+        "256",
+        "512",
+        "1024",
+        "2048"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "water_reflection_res_y",
+       "src": "settings",
+       "l": "Water reflection height",
+       "a": "Height of the water reflection.",
+       "c": [
+        "default",
+        "128",
+        "256",
+        "512",
+        "1024"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "water_reflection_ssr",
+       "src": "settings",
+       "l": "Water screen-space reflection",
+       "a": "Screen-space reflections on water.",
+       "c": [
+        "default",
+        "off",
+        "on"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "water_simulation_quality",
+       "src": "settings",
+       "l": "Water simulation quality",
+       "a": "Quality of the water simulation.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "water_surface_wave_sim_quality",
+       "src": "settings",
+       "l": "Water wave simulation",
+       "a": "Quality of the water surface wave simulation.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "water_tessellation_quality",
+       "src": "settings",
+       "l": "Water tessellation",
+       "a": "Tessellation of water.",
+       "c": [
+        "default",
+        "low",
+        "medium",
+        "high",
+        "ultra"
+       ],
+       "free": false,
+       "restart": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Maintenance",
+   "group": "When something is wrong",
+   "sections": [
+    {
+     "name": "Common fixes",
+     "rows": [
+      {
+       "k": "pipeline_wait",
+       "src": "options",
+       "l": "Pipeline wait",
+       "a": "For short stutters while driving or turning: try 8 ms. Side effect: something new can be missing for one frame.",
+       "c": [
+        "full",
+        "8",
+        "4"
+       ],
+       "names": {
+        "full": "full",
+        "8": "8 ms",
+        "4": "4 ms"
+       },
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "cpu_cores",
+       "src": "options",
+       "l": "CPU cores",
+       "a": "For stutter on Intel CPUs with E-cores: let Windows decide.",
+       "c": [
+        "fast",
+        "free"
+       ],
+       "names": {
+        "fast": "fast cores",
+        "free": "Windows decides"
+       },
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "join_wake",
+       "src": "options",
+       "l": "Wake the game's worker threads",
+       "a": "For frame-time jumps of 20 to 40 ms: the game wakes too few of its sleeping workers when its main thread waits for them. All wakes every worker then; in our runs on a Ryzen 7 5800X3D the frame rate stayed and the 0.1 % low rose from 9 to 13 fps.",
+       "c": [
+        "off",
+        "on",
+        "all"
+       ],
+       "names": {
+        "off": "off",
+        "on": "as many as needed",
+        "all": "all"
+       },
+       "free": false,
+       "restart": true
+      },
+      {
+       "k": "fg_proxy",
+       "src": "options",
+       "l": "Frame generation pacing",
+       "a": "Only with FSR frame generation. AMD's swap chain paces more evenly on some PCs and flickers black on others.",
+       "c": [
+        "off",
+        "on"
+       ],
+       "names": {
+        "off": "SCL",
+        "on": "AMD swap chain"
+       },
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "fg_hudless",
+       "src": "options",
+       "l": "HUD in frame generation",
+       "a": "For a crash in a cutscene with frame generation on.",
+       "c": [
+        "on",
+        "off"
+       ],
+       "names": {
+        "on": "left out",
+        "off": "in generated frames"
+       },
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "game_taa",
+       "src": "options",
+       "l": "Game's anti-aliasing",
+       "a": "For thin lines that look jagged or a picture that flickers under FSR or XeSS: keep the game's own (softer).",
+       "c": [
+        "auto",
+        "keep"
+       ],
+       "names": {
+        "auto": "off while upscaling",
+        "keep": "keep"
+       },
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "gpu_debug",
+       "src": "options",
+       "l": "GPU crash data",
+       "a": "Lets SCL name the cause of a 'device removed' crash in the log. No measurable cost.",
+       "c": [
+        "on",
+        "off"
+       ],
+       "names": {
+        "on": "on",
+        "off": "off"
+       },
+       "free": false,
+       "restart": false
+      }
+     ]
+    },
+    {
+     "name": "Expert (change only when asked to in an issue)",
+     "rows": [
+      {
+       "k": "heap_first_lane",
+       "src": "options",
+       "l": "AMD crash fix",
+       "a": "Keep auto. A change builds all shaders again.",
+       "c": [
+        "default",
+        "on",
+        "off"
+       ],
+       "names": {
+        "default": "auto",
+        "on": "on",
+        "off": "off"
+       },
+       "free": false,
+       "restart": true
+      },
+      {
+       "k": "fsr_fg_version",
+       "src": "options",
+       "l": "FSR frame generation version",
+       "a": "Only with FSR frame generation and the AMD swap chain.",
+       "c": [
+        "default",
+        "3.1",
+        "4.0"
+       ],
+       "names": {
+        "default": "auto",
+        "3.1": "3.1",
+        "4.0": "4.0"
+       },
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "compile_threads",
+       "src": "options",
+       "l": "Shader build threads",
+       "a": "For a crash while the shaders are built at the first start.",
+       "c": [
+        "max",
+        "default"
+       ],
+       "names": {
+        "max": "all",
+        "default": "fewer"
+       },
+       "free": false,
+       "restart": false
+      },
+      {
+       "k": "wave_lanes",
+       "src": "options",
+       "l": "Shader wave width",
+       "a": "Keep auto. A change builds all shaders again.",
+       "c": [
+        "default",
+        "32",
+        "64"
+       ],
+       "names": {
+        "default": "auto",
+        "32": "32",
+        "64": "64"
+       },
+       "free": false,
+       "restart": true
+      }
+     ]
+    },
+    {
+     "name": "Start",
+     "rows": [
+      {
+       "k": "perf_overlay",
+       "src": "launcher",
+       "l": "F9 panel at start",
+       "a": "Which performance panel shows from the first frame on. In the game F9 goes through them: the large panel, the small one (frame rate, frame generation's rate, 1 % low, card load, memory), off.",
+       "c": [
+        "off",
+        "large",
+        "small"
+       ],
+       "names": {},
+       "free": false,
+       "restart": true
+      },
+      {
+       "k": "defer_lists",
+       "src": "launcher",
+       "l": "Multi-threaded draw lists",
+       "a": "The game's draw lists are translated on several threads: about 12 to 20 % more frames on an RX 7800 XT. On is the default. With FSR frame generation, set Frame generation pacing to AMD swap chain, or turn this off: paced by SCL, the pictures come in uneven pairs with this on.",
+       "c": [
+        "off",
+        "on"
+       ],
+       "dflt": "on",
+       "names": {},
+       "free": false,
+       "restart": true
+      },
+      {
+       "k": "list_priority",
+       "src": "launcher",
+       "l": "Priority of the draw list threads",
+       "a": "With multi-threaded draw lists: how the threads that translate them rank against the game's own. Above normal (default) keeps them from waiting behind the game's workers when every processor is busy; in our runs on a Ryzen 7 5800X3D the 1 % low rose from 14 to 16 fps. Normal is how it was.",
+       "c": [
+        "above",
+        "highest",
+        "normal"
+       ],
+       "names": {
+        "above": "above normal"
+       },
+       "free": false,
+       "restart": true,
+       "needs": {
+        "id": "launcher:defer_lists",
+        "on": [
+         "on"
+        ],
+        "why": "Only with multi-threaded draw lists."
+       }
+      },
+      {
+       "k": "unpack_threads",
+       "src": "launcher",
+       "l": "Threads that unpack game files",
+       "a": "How many threads unpack what the game streams in. Default is 4 at most: while you play every processor is busy with the game's own threads, and more unpacking threads take from them.",
+       "c": [
+        "default",
+        "6",
+        "8",
+        "12"
+       ],
+       "names": {
+        "default": "4"
+       },
+       "free": false,
+       "restart": true
+      },
+      {
+       "k": "advanced",
+       "src": "launcher",
+       "l": "Advanced switches",
+       "a": "For testers: NAME=VALUE pairs handed to SCL as SCL_NAME, separated by semicolons.",
+       "c": [],
+       "names": {},
+       "free": true,
+       "ph": "none",
+       "restart": true
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "generated_from": "crates/scl-game/src/settings.rs",
+ "not_shown": [],
+ "controlsClassic": {
+  "move_up": "W",
+  "move_down": "S",
+  "move_left": "A",
+  "move_right": "D",
+  "walk": "G",
+  "sprint": "SPACE",
+  "jump": "B",
+  "crouch": "SHIFT",
+  "reload": "CTRL",
+  "enter_vehicle": "F, E",
+  "interact": "none",
+  "weapon_wheel": "TAB",
+  "cover": "Q, MOUSE3",
+  "look_behind": "C",
+  "focus": "CAPSLOCK",
+  "confirm": "ENTER",
+  "cancel": "BACKSPACE",
+  "view": "V, M",
+  "menu": "ESC",
+  "pause": "P",
+  "map": "none",
+  "dpad_up": "UP, T",
+  "dpad_down": "DOWN",
+  "dpad_left": "LEFT",
+  "dpad_right": "RIGHT",
+  "aim_key": "Z",
+  "shoot_key": "X",
+  "handbrake": "SPACE",
+  "right_stick_mouse": "ALT",
+  "horn": "G",
+  "radio_wheel": "Q",
+  "headlights": "H",
+  "left_stick_drag": "MOUSE4",
+  "right_stick_drag": "R, MOUSE5",
+  "flight_throttle_up": "NUMADD",
+  "flight_throttle_down": "NUMSUBTRACT",
+  "flight_yaw_left": "Q, NUM7",
+  "flight_yaw_right": "E, NUM9",
+  "flight_pitch_down": "W, NUM8",
+  "flight_pitch_up": "S, NUM5",
+  "flight_roll_left": "A, NUM4",
+  "flight_roll_right": "D, NUM6",
+  "flight_fire": "SPACE, NUM0",
+  "flight_gear": "G"
+ }
+}

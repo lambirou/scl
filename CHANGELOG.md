@@ -3,7 +3,14 @@
 Changes of this fork (`lambirou/scl`).
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased] – SCL 1.0.0-beta
+## [1.0.1-beta] – 2026-12-21
+
+- Replaced the Windows launcher with a WPF interface. The French home screen keeps the game folder, console profile and direct launch button together.
+- Added a Shaders tab to prepare or rebuild shaders, monitor progress and manage the cache. Precompilation remains optional.
+- Matched the F9 performance panels, F10 settings menu, classic menu and shader progress indicator to the launcher theme.
+- Bundled the new launcher and its assets in both the full and update archives.
+
+## [1.0.0-beta] – 2026-12-20
 
 Includes the P0/P1 changes integrated from SCL v0.7.6 on 2026-12-16.
 

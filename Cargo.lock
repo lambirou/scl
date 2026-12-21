@@ -378,7 +378,7 @@ dependencies = [
 
 [[package]]
 name = "scl"
-version = "1.0.0-beta"
+version = "1.0.1-beta"
 dependencies = [
  "anyhow",
  "blake3",
@@ -401,7 +401,7 @@ dependencies = [
 
 [[package]]
 name = "scl-core"
-version = "1.0.0-beta"
+version = "1.0.1-beta"
 dependencies = [
  "anyhow",
  "thiserror",
@@ -411,18 +411,18 @@ dependencies = [
 
 [[package]]
 name = "scl-deflate"
-version = "1.0.0-beta"
+version = "1.0.1-beta"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "scl-formats"
-version = "1.0.0-beta"
+version = "1.0.1-beta"
 
 [[package]]
 name = "scl-game"
-version = "1.0.0-beta"
+version = "1.0.1-beta"
 dependencies = [
  "memchr",
  "scl-core",
@@ -436,7 +436,7 @@ dependencies = [
 
 [[package]]
 name = "scl-gpu"
-version = "1.0.0-beta"
+version = "1.0.1-beta"
 dependencies = [
  "anyhow",
  "blake3",
@@ -458,7 +458,7 @@ dependencies = [
 
 [[package]]
 name = "scl-hle"
-version = "1.0.0-beta"
+version = "1.0.1-beta"
 dependencies = [
  "blake3",
  "opus-pure",
@@ -477,7 +477,7 @@ dependencies = [
 
 [[package]]
 name = "scl-loader"
-version = "1.0.0-beta"
+version = "1.0.1-beta"
 dependencies = [
  "anyhow",
  "blake3",
@@ -492,14 +492,14 @@ dependencies = [
 
 [[package]]
 name = "scl-opus"
-version = "1.0.0-beta"
+version = "1.0.1-beta"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "scl-pe"
-version = "1.0.0-beta"
+version = "1.0.1-beta"
 dependencies = [
  "object",
  "thiserror",
@@ -507,7 +507,7 @@ dependencies = [
 
 [[package]]
 name = "scl-pipeline"
-version = "1.0.0-beta"
+version = "1.0.1-beta"
 dependencies = [
  "anyhow",
  "blake3",
@@ -518,7 +518,7 @@ dependencies = [
 
 [[package]]
 name = "scl-shader"
-version = "1.0.0-beta"
+version = "1.0.1-beta"
 dependencies = [
  "blake3",
  "proc-macro2",
@@ -533,7 +533,7 @@ dependencies = [
 
 [[package]]
 name = "scl-tracy"
-version = "1.0.0-beta"
+version = "1.0.1-beta"
 dependencies = [
  "tracy-client",
  "tracy-client-sys",
@@ -542,7 +542,7 @@ dependencies = [
 
 [[package]]
 name = "scl-ultrawide"
-version = "1.0.0-beta"
+version = "1.0.1-beta"
 dependencies = [
  "miniz_oxide",
 ]
