@@ -13,6 +13,8 @@ function Invoke-Screen([string]$name, [string[]]$flags) {
 }
 Write-Output "Screenshots in $root"
 Invoke-Screen 'first' @()
+New-Item -ItemType File -Path "$root/game-dir.txt" | Out-Null
+Invoke-Screen 'empty-folder' @()
 New-Item "$root/Installation 01/game_scarlett_master.exe" -ItemType File | Out-Null
 Set-Content "$root/game-dir.txt" "$root/Installation 01" -Encoding UTF8
 Invoke-Screen 'prepare' @()

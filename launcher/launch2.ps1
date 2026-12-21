@@ -17,7 +17,7 @@ $here = Split-Path -Parent $bin
 
 $gameFile = Join-Path $here 'game-dir.txt'
 if (-not (Test-Path $gameFile)) { throw 'no game-dir.txt: run launcher.cmd first' }
-$gameDir = (Get-Content $gameFile -TotalCount 1).Trim()
+$gameDir = ([IO.File]::ReadAllText($gameFile) -split "\n", 2)[0].Trim()
 $title = Join-Path $gameDir 'game_scarlett_master.exe'
 if (-not (Test-Path $title)) { throw "no game at ${title}: run launcher.cmd again" }
 

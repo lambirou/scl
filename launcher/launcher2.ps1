@@ -777,7 +777,7 @@ $win.Add_PreviewMouseDown({ param($s, $e)
 })
 
 # --- the Play page ---
-function Game-Dir { if (Test-Path $gameDirFile) { (Get-Content $gameDirFile -TotalCount 1).Trim() } else { '' } }
+function Game-Dir { if (Test-Path $gameDirFile) { ([IO.File]::ReadAllText($gameDirFile) -split "\n", 2)[0].Trim() } else { '' } }
 function Game-Found { $d = Game-Dir; [bool]($d -and (Test-Path (Join-Path $d 'game_scarlett_master.exe'))) }
 function Cache-Dir { $c = [string]$values['launcher:cache_dir']; if ($c -and $c -ne 'default') { $c } else { Join-Path $Root 'cache' } }
 function Pick-GameDir {
