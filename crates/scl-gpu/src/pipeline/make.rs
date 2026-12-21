@@ -2369,7 +2369,7 @@ fn progress_panel(made: u64, of: u64) -> crate::overlay::Panel {
             },
             Row {
                 band: Band::Meter {
-                    parts: vec![(filled, [120, 170, 255])],
+                    parts: vec![(filled, crate::overlay::theme::MINT)],
                     mark: None,
                     thick: 4,
                 },

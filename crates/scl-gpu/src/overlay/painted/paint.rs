@@ -21,14 +21,3 @@ pub(super) struct Snapshot {
     pub(super) ram: f64,
     pub(super) height: u32,
 }
-
-// The small performance panel's palette, the launcher's: its text, its labels, its accent, its ground.
-pub(super) const S_TEXT: [u8; 3] = [233, 231, 226];
-pub(super) const S_LABEL: [u8; 3] = [163, 168, 174];
-pub(super) const S_ACCENT: [u8; 3] = [240, 164, 60];
-pub(super) const S_GROUND: [f32; 3] = [16.0, 18.0, 20.0];
-
-// Palette (sRGB 0..255), the settings menu's.
-pub(super) const O_WHITE: [u8; 3] = [255, 255, 255];
-pub(super) const O_LABEL: [u8; 3] = [213, 162, 212];
-pub(super) const O_CYAN: [u8; 3] = [253, 116, 175];

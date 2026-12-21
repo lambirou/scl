@@ -3,8 +3,9 @@
 //! card is, its memory and the game's.
 
 use super::super::panels::{self, Part};
+use super::super::theme::{CORAL, MINT, MUTED, TEXT};
 use super::canvas::{Align, Canvas};
-use super::paint::{S_ACCENT, S_LABEL, S_TEXT, Snapshot};
+use super::paint::Snapshot;
 
 /// The reference's height: layouts are drawn for a screen of this many pixels and scaled to the
 /// screen's own.
@@ -16,42 +17,43 @@ pub(super) fn scale(height: u32) -> f32 {
 }
 
 /// The small panel: one small line in the launcher's look (Segoe UI, off-white figures after grey
-/// labels, its amber for the rate frame generation shows): the frame rate, then unless hidden the
-/// frame time and the 1 % low, then how busy the card is, its memory and the game's.
+/// labels, turquoise for the frame rate and coral for the frame generation rate): the frame rate,
+/// then unless hidden the frame time and the 1 % low, then how busy the card is, its memory and
+/// the game's.
 pub(super) fn paint(s: &Snapshot, height: u32) -> Canvas {
     let k = scale(height) * panels::scale();
     // (text, whether it is a figure, colour); a label that names the figure after it starts a group.
     let mut parts: Vec<(String, bool, [u8; 3])> = vec![
-        (format!("{:.0}", s.fps), true, S_TEXT),
-        ("fps".into(), false, S_LABEL),
+        (format!("{:.0}", s.fps), true, MINT),
+        ("fps".into(), false, MUTED),
     ];
     let group =
         |parts: &mut Vec<(String, bool, [u8; 3])>, label: &str, figure: String, colour: [u8; 3]| {
-            parts.push((label.to_owned(), false, S_LABEL));
+            parts.push((label.to_owned(), false, MUTED));
             parts.push((figure, true, colour));
         };
     if s.generation.0 > 1 {
-        group(&mut parts, "FG", format!("{:.0}", s.screen_fps), S_ACCENT);
+        group(&mut parts, "FG", format!("{:.0}", s.screen_fps), CORAL);
     }
     if panels::shows(Part::SmallDetail) {
-        parts.push((format!("{:.1}", s.frame_ms), true, S_TEXT));
-        parts.push(("ms".into(), false, S_LABEL));
+        parts.push((format!("{:.1}", s.frame_ms), true, TEXT));
+        parts.push(("ms".into(), false, MUTED));
         if s.counted {
-            group(&mut parts, "1%", format!("{:.0}", s.low1_fps), S_TEXT);
+            group(&mut parts, "1%", format!("{:.0}", s.low1_fps), TEXT);
         }
     }
     if let Some(busy) = s.busy {
-        group(&mut parts, "GPU", format!("{busy:.0}%"), S_TEXT);
+        group(&mut parts, "GPU", format!("{busy:.0}%"), TEXT);
     }
     if let Some((used, budget)) = s.vram {
         group(
             &mut parts,
             "VRAM",
             format!("{used:.1}/{budget:.0} GB"),
-            S_TEXT,
+            TEXT,
         );
     }
-    group(&mut parts, "RAM", format!("{:.1} GB", s.ram), S_TEXT);
+    group(&mut parts, "RAM", format!("{:.1} GB", s.ram), TEXT);
     const GROUPS: [&str; 5] = ["FG", "1%", "GPU", "VRAM", "RAM"];
     let size = 11.0;
     let pad = 9.0;

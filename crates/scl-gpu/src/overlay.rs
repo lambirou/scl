@@ -18,6 +18,7 @@ mod font;
 mod painted;
 pub mod panels;
 pub mod perf;
+pub mod theme;
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -342,22 +343,19 @@ impl Look {
     }
 }
 
-const BACKGROUND: [u8; 3] = [16, 18, 24];
-const BORDER: [u8; 3] = [58, 74, 102];
-const TITLE_BAND: [u8; 3] = [26, 32, 46];
-const SELECTED_BAND: [u8; 3] = [36, 54, 86];
-const RULE: [u8; 3] = [46, 54, 70];
-const MARK: [u8; 3] = [238, 241, 246];
+use theme::{
+    GROUND as BACKGROUND, MINT as MARK, RULE, SELECTED as SELECTED_BAND, SURFACE as TITLE_BAND,
+};
+const BORDER: [u8; 3] = theme::RULE;
 
 fn tone(tone: Tone) -> [u8; 3] {
     match tone {
-        Tone::Heading => [238, 241, 246],
-        Tone::Text => [214, 220, 230],
-        Tone::Dim => [128, 138, 152],
-        Tone::Value => [146, 210, 255],
-        Tone::Fixed => [228, 182, 100],
-        Tone::Now => [132, 204, 148],
-        Tone::Later => [212, 170, 112],
+        Tone::Heading | Tone::Value => theme::MINT,
+        Tone::Text => theme::TEXT,
+        Tone::Dim => theme::MUTED,
+        Tone::Fixed => theme::CORAL,
+        Tone::Now => [155, 235, 177],
+        Tone::Later => theme::WARM,
         Tone::Rgb(colour) => colour,
     }
 }
@@ -450,14 +448,26 @@ fn raster(panel: &Panel, look: Look) -> Picture {
         let rh = row_height(&row.band, &look);
         let (y0, y1) = (px(y), px(y + rh));
         match &row.band {
-            Band::Title => fill(one, y0, width - one, y1, TITLE_BAND),
-            Band::Selected => fill(
-                px(look.margin / 2),
-                y0,
-                width - px(look.margin / 2),
-                y1,
-                SELECTED_BAND,
-            ),
+            Band::Title => {
+                fill(one, y0, width - one, y1, TITLE_BAND);
+                fill(one, y0, px(5), y1, theme::CORAL);
+            }
+            Band::Selected => {
+                fill(
+                    px(look.margin / 2),
+                    y0,
+                    width - px(look.margin / 2),
+                    y1,
+                    SELECTED_BAND,
+                );
+                fill(
+                    px(look.margin / 2),
+                    y0,
+                    px(look.margin / 2 + 3),
+                    y1,
+                    theme::MINT,
+                );
+            }
             Band::Rule => {
                 let line = px(y + rh / 2);
                 fill(

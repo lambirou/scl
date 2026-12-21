@@ -726,13 +726,13 @@ mod sampler {
 
     /// The rate frame generation presents at, in the head; and ray tracing,
     /// the layer's upscaler and frame generation while they run.
-    const GENERATED: [u8; 3] = [132, 204, 148];
+    const GENERATED: [u8; 3] = crate::overlay::theme::CORAL;
 
     /// The free space of the layer's heaps, what is under [`ROW_LEAST`]
     /// together, and the card's memory no pool names.
-    const FREE: [u8; 3] = [112, 132, 162];
+    const FREE: [u8; 3] = [92, 132, 139];
     const OTHER: [u8; 3] = [136, 140, 150];
-    const UNNAMED: [u8; 3] = [84, 92, 110];
+    const UNNAMED: [u8; 3] = [64, 92, 98];
 
     /// A pool with less than this on the card has no row of its own.
     const ROW_LEAST: u64 = 64 << 20;

@@ -167,7 +167,7 @@ fn paint_loop(from: Receiver<Snapshot>) {
         }
         let mut canvas = small::paint(&s, s.height);
         // The launcher's dark ground under it, whatever colour the menu's panels have.
-        ground(&mut canvas.px, paint::S_GROUND, 0.86);
+        ground(&mut canvas.px, super::theme::GROUND.map(f32::from), 0.86);
         let strip = Arc::new((canvas.w, canvas.h, straight(&canvas.px)));
         // Under the record's lock, which a change of size takes: a picture made as the panel is
         // hidden is not shown after.
@@ -300,9 +300,11 @@ mod tests {
                 height: h,
             };
             let mut canvas = small::paint(&s, h);
-            shade(&mut canvas.px, canvas.w, |_| {
-                0.9 * super::super::panels::opacity()
-            });
+            ground(
+                &mut canvas.px,
+                super::super::theme::GROUND.map(f32::from),
+                0.86,
+            );
             let shown = straight(&canvas.px);
             let mut px = vec![[70u8, 80, 90]; (w * h) as usize];
             let (x0, y0) =
