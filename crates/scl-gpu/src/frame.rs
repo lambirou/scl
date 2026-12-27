@@ -8,7 +8,13 @@
 //!
 //! shortcut: event offsets are ignored (every event is at the tick); tie
 //! the clock to presentation if a title paces by them.
+//!
+//! Adaptive pacing (`SCL_ADAPTIVE_PACING=1`) is adapted from skuza-oss/vodka
+//! v0.9.0-rc.4 (`crates/larp-gpu/src/framepace.rs`, tag
+//! 2c103816123d2fb1e4d79acba11674e3e5d9d4dc), GPL-3.0-or-later.
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
+
+mod adaptive;
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -20,6 +26,8 @@ use crate::object::{HRESULT, S_FALSE, S_OK, This};
 const TIMEOUT: HRESULT = S_FALSE;
 /// The frame-origin event: the one that starts frames and makes tokens.
 const ORIGIN: u32 = 0;
+/// The present's flip event: the only blocking wait adaptive pacing replaces.
+const FLIP: u32 = 2;
 /// Make the frame's token even if the wait times out (the title starts the
 /// frame early).
 const TOKEN_ON_TIMEOUT: u32 = 2;
@@ -57,6 +65,22 @@ fn sleep_then_spin(wait: Duration) {
     }
     while Instant::now() < deadline {
         std::hint::spin_loop();
+    }
+}
+
+/// Whether adaptive pacing may replace the wait for an event of `kind`: only a
+/// blocking flip wait. Polls, origin and vblank waits keep the clock's timing.
+fn adaptive_wait(kind: u32, poll: bool) -> bool {
+    !poll && kind == FLIP
+}
+
+/// Uses the adaptive hold only when it fits the call's finite timeout; a longer
+/// hold leaves the original tick wait untouched so it cannot manufacture a
+/// timeout or replace a successful wait with an artificial one.
+fn adaptive_hold(initial: Duration, held: Option<Duration>, limit: Duration) -> Duration {
+    match held {
+        Some(hold) if hold <= limit => hold,
+        _ => initial,
     }
 }
 
@@ -239,7 +263,9 @@ static PRESENT_CADENCE: Mutex<PresentCadence> = Mutex::new(PresentCadence { last
 /// after the last one. Called by `Host::present` just before the layer's own
 /// Present; frame generation's pacer owns its presents and does not come here.
 pub(crate) fn pace_present() {
-    if !present_pacing() {
+    if !present_pacing() || adaptive::asked() {
+        // Adaptive pacing owns the frame cadence while enabled; a present
+        // cadence on top of it would be a second wait for the same frame.
         return;
     }
     // The effective interval `set_interval` / `apply_live_fps` left in the clock.
@@ -316,7 +342,8 @@ pub(crate) extern "system" fn wait(
     let (mut tick, mut wait) = next_tick(kind);
     let limit = Duration::from_millis(u64::from(timeout_ms));
     // A poll: its time is up before the clock's next tick can come.
-    let _timed = crate::framewaits::call(if limit < clock_interval() {
+    let poll = limit < clock_interval();
+    let _timed = crate::framewaits::call(if poll {
         crate::framewaits::Call::EventPoll
     } else {
         crate::framewaits::Call::EventWait
@@ -326,7 +353,7 @@ pub(crate) extern "system" fn wait(
     // tick that passed: sleeping on to the next one cost 17 ms of every
     // 730 ms frame (one run: "2.0 frame waits sleeping 16.8 ms"). Polls (a
     // time-out shorter than a tick) answer as before.
-    let even = origin && even_pacing() && limit >= clock_interval();
+    let even = origin && !adaptive::asked() && even_pacing() && limit >= clock_interval();
     if even {
         // Even pacing (`SCL_EVEN_PACING=1`): a frame begins one interval after the last one
         // began, or at once if it is late, but never sooner. On the grid a late frame is
@@ -340,6 +367,17 @@ pub(crate) extern "system" fn wait(
     } else if limit >= wait && tick > last(kind).load(Ordering::Relaxed) + 1 {
         tick -= 1;
         wait = Duration::ZERO;
+    }
+    // Adaptive pacing (`SCL_ADAPTIVE_PACING=1`): the blocking flip wait is
+    // held to a cadence the scene keeps, replacing the tick wait below rather
+    // than adding to it. Polls and origin waits keep their own timing, and
+    // frame generation owns presentation while it runs.
+    let paced = adaptive_wait(kind, poll)
+        && adaptive::asked()
+        && adaptive::ready(true, crate::framegen::running().is_some());
+    if paced {
+        let held = adaptive::arrived(Instant::now(), clock_interval());
+        wait = adaptive_hold(wait, held, limit);
     }
     let wait_us = wait.min(limit).as_micros() as u64;
     crate::framewaits::slept(wait_us);
@@ -366,6 +404,9 @@ pub(crate) extern "system" fn wait(
         }
         S_OK
     };
+    if paced && hr == S_OK {
+        adaptive::released(Instant::now());
+    }
     #[cfg(feature = "diagnostics")]
     {
         use crate::copystat::{C, add};
@@ -483,6 +524,58 @@ mod tests {
         assert!(!present_pacing_switch("0"));
         assert!(!present_pacing_switch("off"));
         assert!(!present_pacing_switch(""));
+    }
+
+    #[test]
+    fn adaptive_pacing_holds_only_blocking_flip_waits() {
+        assert!(
+            adaptive_wait(FLIP, false),
+            "the blocking flip wait is paced"
+        );
+        assert!(!adaptive_wait(FLIP, true), "a flip poll is not paced");
+        assert!(
+            !adaptive_wait(ORIGIN, false),
+            "the origin wait is not paced"
+        );
+        assert!(
+            !adaptive_wait(1, false),
+            "the vblank wait is not paced in addition to the flip"
+        );
+    }
+
+    #[test]
+    fn adaptive_hold_past_the_call_timeout_keeps_the_initial_wait() {
+        let initial = Duration::from_millis(10);
+        let limit = Duration::from_millis(25);
+        assert_eq!(
+            adaptive_hold(initial, Some(Duration::from_millis(30)), limit),
+            initial,
+            "a hold longer than the finite timeout keeps the initial wait"
+        );
+        assert_eq!(
+            adaptive_hold(initial, Some(Duration::from_millis(20)), limit),
+            Duration::from_millis(20),
+            "a hold within the timeout is used"
+        );
+        assert_eq!(
+            adaptive_hold(initial, Some(limit), limit),
+            limit,
+            "a hold equal to the timeout is used"
+        );
+        assert_eq!(
+            adaptive_hold(initial, None, limit),
+            initial,
+            "without a hold the initial wait is kept"
+        );
+        assert_eq!(
+            adaptive_hold(
+                Duration::from_millis(30),
+                Some(Duration::from_millis(40)),
+                limit
+            ),
+            Duration::from_millis(30),
+            "the original timeout path is preserved when the hold does not fit"
+        );
     }
 
     #[test]

@@ -93,8 +93,11 @@
 //! held and installed under the lock afterwards, what was decided before
 //! decided again there ([`upload_then`]).
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::atomic::{
+    AtomicBool, AtomicU64,
+    Ordering::{Acquire, Relaxed, Release},
+};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use windows::Win32::Graphics::Direct3D12::*;
@@ -191,6 +194,19 @@ impl Shape {
                 .any(|&(at, len)| start + at < to && start + at + len > from)
         } else {
             start < to && start + self.len.max(1) > from
+        }
+    }
+
+    /// How far the memory it spans reaches from its address.
+    fn extent(&self) -> u64 {
+        if self.runs.len() > 1 {
+            self.runs
+                .iter()
+                .map(|&(at, len)| at.saturating_add(len))
+                .max()
+                .unwrap_or(0)
+        } else {
+            self.len.max(1)
         }
     }
 }
@@ -1217,6 +1233,14 @@ enum Bytes {
     Dropped,
 }
 
+/// What one attempt to read an upload did: read and settled (or dropped /
+/// already terminal), or blocked until the drain settles the upload.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Attempt {
+    Done,
+    Blocked,
+}
+
 impl Late {
     fn new(hosted: Arc<Hosted>, shape: Arc<Shape>, address: u64) -> Arc<Late> {
         Arc::new(Late {
@@ -1231,20 +1255,31 @@ impl Late {
     fn state(&self) -> std::sync::MutexGuard<'_, Bytes> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
+
+    /// Whether its bytes still wait for a read (`Waiting`) or are being read
+    /// now (`Reading`). `Read` and `Dropped` are terminal.
+    fn pending(&self) -> bool {
+        matches!(*self.state(), Bytes::Waiting | Bytes::Reading)
+    }
 }
 
 /// Reads and detiles `late`'s bytes unless that is done, being done by the
 /// other reader (a drain then waits for it) or of no use any more.
 /// `by_drain`: a drain reads what the texture thread has not reached; the
-/// texture thread leaves an upload over the upload bound to the drain.
-fn read_late(late: &Late, by_drain: bool) {
+/// texture thread leaves an upload over the upload bound to the drain and
+/// reports [`Attempt::Blocked`] so a deferred worker holds its followers.
+fn read_late(late: &Late, by_drain: bool) -> Attempt {
     {
         let mut state = late.state();
         while by_drain && matches!(*state, Bytes::Reading) {
             state = late.settled.wait(state).unwrap_or_else(|e| e.into_inner());
         }
         if !matches!(*state, Bytes::Waiting) {
-            return;
+            return if matches!(*state, Bytes::Reading) {
+                Attempt::Blocked
+            } else {
+                Attempt::Done
+            };
         }
         *state = Bytes::Reading;
     }
@@ -1252,14 +1287,19 @@ fn read_late(late: &Late, by_drain: bool) {
     #[cfg(feature = "diagnostics")]
     let began = std::time::Instant::now();
     // No lock is held over the read: a release marks the upload and goes on.
-    let settle = |to: Bytes| {
-        let mut state = late.state();
-        let kept = matches!(*state, Bytes::Reading);
-        if kept {
-            *state = to;
-        }
-        drop(state);
+    let settle = |to: Bytes| -> bool {
+        let kept = {
+            let mut state = late.state();
+            let kept = matches!(*state, Bytes::Reading);
+            if kept {
+                *state = to;
+            }
+            kept
+        };
         late.settled.notify_all();
+        if kept && by_drain {
+            wake_worker();
+        }
         kept
     };
     // The host texture, if no slot needed it yet: here, on the texture
@@ -1290,7 +1330,7 @@ fn read_late(late: &Late, by_drain: bool) {
                 told(late.address);
             }
         }
-        return;
+        return Attempt::Done;
     }
     let footprints = late.shape.footprints(&late.hosted.desc);
     let memory = footprints.and_then(|f| {
@@ -1307,12 +1347,16 @@ fn read_late(late: &Late, by_drain: bool) {
     });
     let (Some(f), Some((buffer, offset, at))) = (footprints, memory) else {
         // No upload memory: the drain's turn, which goes without the copy.
-        settle(if by_drain {
+        let kept = settle(if by_drain {
             Bytes::Read(None, 0)
         } else {
             Bytes::Waiting
         });
-        return;
+        return if !by_drain && kept {
+            Attempt::Blocked
+        } else {
+            Attempt::Done
+        };
     };
     let mut hash = None;
     let reader = if by_drain {
@@ -1336,7 +1380,7 @@ fn read_late(late: &Late, by_drain: bool) {
     if !settle(Bytes::Read(detiled.then_some((buffer, offset)), counted)) {
         // Released while it was read: the bytes may be anything.
         add(READ_RELEASED, 1);
-        return;
+        return Attempt::Done;
     }
     #[cfg(feature = "diagnostics")]
     add(
@@ -1345,7 +1389,7 @@ fn read_late(late: &Late, by_drain: bool) {
     );
     if !detiled {
         add(NOT_DETILED, 1);
-        return;
+        return Attempt::Done;
     }
     add(
         if by_drain {
@@ -1388,11 +1432,185 @@ fn read_late(late: &Late, by_drain: bool) {
             }
         });
     }
+    Attempt::Done
+}
+
+// Deferred-by-address worker, adapted from skuza-oss/vodka tag v0.9.0-rc.4
+// `crates/larp-gpu/src/texevents.rs` (`Shard::run_deferred`), GPL-3.0-or-later
+// (SPDX-License-Identifier: GPL-3.0-or-later), for SCL's upload queue, placed
+// registry and overlapping range rules.
+struct Worker {
+    state: Mutex<WorkerState>,
+    ready: std::sync::Condvar,
+}
+
+#[derive(Default)]
+struct WorkerState {
+    incoming: VecDeque<Arc<Late>>,
+    wakes: u64,
+}
+
+/// Whether two uploads touch the same address or overlapping placed ranges.
+fn conflicts(a: &Late, b: &Late) -> bool {
+    if a.address == b.address {
+        return true;
+    }
+    let a_end = a.address.saturating_add(a.shape.extent());
+    let b_end = b.address.saturating_add(b.shape.extent());
+    if a.address >= b_end || b.address >= a_end {
+        return false;
+    }
+    a.shape.meets(a.address, b.address, b_end) || b.shape.meets(b.address, a.address, a_end)
+}
+
+/// One pass over the deferred work: blocked heads hold their followers
+/// (same address or overlapping ranges) in arrival order, while independent
+/// addresses go on. A head leaves once the drain or a release settles it.
+fn deferred_pass(
+    blocked: &mut Vec<Arc<Late>>,
+    deferred: &mut VecDeque<Arc<Late>>,
+    mut read: impl FnMut(&Late) -> Attempt,
+) {
+    blocked.retain(|late| late.pending());
+    let mut kept: VecDeque<Arc<Late>> = VecDeque::with_capacity(deferred.len());
+    while let Some(late) = deferred.pop_front() {
+        if !late.pending() {
+            continue;
+        }
+        let waiting = blocked.iter().any(|head| conflicts(head, &late))
+            || kept.iter().any(|earlier| conflicts(earlier, &late));
+        if waiting {
+            kept.push_back(late);
+            continue;
+        }
+        match read(&late) {
+            Attempt::Done => {}
+            Attempt::Blocked => {
+                static SAID: OnceLock<()> = OnceLock::new();
+                SAID.get_or_init(|| {
+                    tracing::info!(
+                        "texture events: deferred processing by address active on first blocked upload (SCL_DEFER_TEXTURES_BY_ADDRESS=1)"
+                    );
+                });
+                blocked.push(late);
+            }
+        }
+    }
+    *deferred = kept;
+}
+
+impl Worker {
+    fn start() -> Option<Arc<Worker>> {
+        let worker = Arc::new(Worker {
+            state: Mutex::new(WorkerState::default()),
+            ready: std::sync::Condvar::new(),
+        });
+        let run = worker.clone();
+        match std::thread::Builder::new()
+            .name("scl-textures-deferred".into())
+            .spawn(move || {
+                crate::host::frame_thread();
+                run.run_deferred();
+            }) {
+            Ok(_) => Some(worker),
+            Err(e) => {
+                tracing::warn!(
+                    "texture events: no texture thread, the drains read the textures' bytes: {e}"
+                );
+                None
+            }
+        }
+    }
+
+    fn push(&self, late: Arc<Late>) {
+        let mut state = lock(&self.state);
+        state.incoming.push_back(late);
+        self.ready.notify_one();
+    }
+
+    fn wake(&self) {
+        let mut state = lock(&self.state);
+        state.wakes = state.wakes.wrapping_add(1);
+        self.ready.notify_all();
+    }
+
+    fn run_deferred(&self) {
+        let mut blocked: Vec<Arc<Late>> = Vec::new();
+        let mut deferred: VecDeque<Arc<Late>> = VecDeque::new();
+        loop {
+            {
+                let mut state = lock(&self.state);
+                while let Some(late) = state.incoming.pop_front() {
+                    deferred.push_back(late);
+                }
+                state.wakes = 0;
+            }
+            DEFERRED_PENDING.store(true, Release);
+            deferred_pass(&mut blocked, &mut deferred, |late| read_late(late, false));
+            DEFERRED_PENDING.store(!blocked.is_empty() || !deferred.is_empty(), Release);
+            let mut state = lock(&self.state);
+            loop {
+                if !state.incoming.is_empty() || state.wakes > 0 {
+                    break;
+                }
+                state = self.ready.wait(state).unwrap_or_else(|e| e.into_inner());
+            }
+        }
+    }
+}
+
+static WORKER: OnceLock<Option<Arc<Worker>>> = OnceLock::new();
+/// Whether the deferred worker holds a blocked address or followers that a
+/// drain settlement must wake it for.
+static DEFERRED_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// `SCL_DEFER_TEXTURES_BY_ADDRESS=1` (off by default): the texture thread
+/// holds uploads touching a blocked address or range, while independent
+/// addresses keep going. `None` and `0` leave the sequential loop.
+fn defer_textures_by_address(value: Option<&str>) -> bool {
+    value.is_some_and(|value| {
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "1" | "on" | "true" | "yes"
+        )
+    })
+}
+
+fn defer_by_address() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        defer_textures_by_address(
+            crate::envshim::var("SCL_DEFER_TEXTURES_BY_ADDRESS")
+                .ok()
+                .as_deref(),
+        )
+    })
+}
+
+fn worker() -> &'static Option<Arc<Worker>> {
+    WORKER.get_or_init(Worker::start)
+}
+
+/// A drain settled an upload (or a release dropped it): a deferred address
+/// held on it may continue. Called with no upload, queue or registry lock.
+fn wake_worker() {
+    if defer_by_address()
+        && DEFERRED_PENDING.load(Acquire)
+        && let Some(worker) = WORKER.get().and_then(|worker| worker.as_ref())
+    {
+        worker.wake();
+    }
 }
 
 /// Hands `late` to the texture thread, started at the first one. Without
 /// the thread the drain reads it.
 fn send_late(late: &Arc<Late>) {
+    if defer_by_address() {
+        if let Some(worker) = worker() {
+            worker.push(late.clone());
+        }
+        return;
+    }
     static THREAD: OnceLock<Option<Mutex<std::sync::mpsc::Sender<Arc<Late>>>>> = OnceLock::new();
     let thread = THREAD.get_or_init(|| {
         let (send, receive) = std::sync::mpsc::channel::<Arc<Late>>();
@@ -3650,7 +3868,7 @@ fn release(start: u64, len: u64, why: usize) -> u64 {
     // The staged views' entries of every view written of the range end,
     // whether or not the registry has an entry there.
     crate::descriptor::stage::left(start, end);
-    with_registry(|r| {
+    let removed = with_registry(|r| {
         let gone: Vec<u64> = r.entries.range(start..end).map(|(a, _)| *a).collect();
         for a in &gone {
             r.remove_entry(*a);
@@ -3697,7 +3915,9 @@ fn release(start: u64, len: u64, why: usize) -> u64 {
             q.unbind.extend(unbind);
         });
         gone.len() as u64
-    })
+    });
+    wake_worker();
+    removed
 }
 
 /// A write of the layer's own into title memory `[at, at + len)`
@@ -4894,6 +5114,7 @@ pub(crate) fn take() -> Option<Drained> {
             from,
         });
     }
+    wake_worker();
     #[cfg(feature = "diagnostics")]
     add(DRAIN_US, began.elapsed().as_micros() as u64);
     Some(Drained {
@@ -6419,5 +6640,278 @@ mod arena_tests {
         assert!(!ahead(Some(ARENA), SPARES, false), "spares full");
         assert!(!ahead(Some(ARENA), 0, true), "one is being made");
         assert!(!ahead(Some(0), SPARES - 1, true), "one is being made");
+    }
+}
+
+#[cfg(test)]
+mod deferred_tests {
+    use super::*;
+
+    fn test_key() -> [u32; 14] {
+        [3, 0, 0, 0, 64, 0, 64, 0x10001, 28, 1, 0, 1, 0, 0]
+    }
+
+    fn test_shape() -> Arc<Shape> {
+        Arc::new(make_shape(&test_key(), 0, true).unwrap())
+    }
+
+    fn test_hosted() -> Arc<Hosted> {
+        Arc::new(Hosted::described(
+            Default::default(),
+            test_key(),
+            MIP_HANDLE,
+        ))
+    }
+
+    fn late(shape: &Arc<Shape>, hosted: &Arc<Hosted>, address: u64) -> Arc<Late> {
+        Late::new(hosted.clone(), shape.clone(), address)
+    }
+
+    #[test]
+    fn defer_by_address_flag_is_off_by_default_and_one_turns_it_on() {
+        assert!(
+            !defer_textures_by_address(None),
+            "unset keeps sequential processing"
+        );
+        for off in ["", "0", "off", "OFF", "false", "no", "2"] {
+            assert!(
+                !defer_textures_by_address(Some(off)),
+                "{off:?} must keep sequential processing"
+            );
+        }
+        for on in ["1", " on ", "ON", "true", "yes"] {
+            assert!(
+                defer_textures_by_address(Some(on)),
+                "{on:?} must enable deferred-by-address processing"
+            );
+        }
+    }
+
+    #[test]
+    fn conflicts_cover_same_address_and_overlapping_ranges_only() {
+        let (shape, hosted) = (test_shape(), test_hosted());
+        let size = shape.len.max(1);
+        let base = 0x10_0000;
+        let at = |address| late(&shape, &hosted, address);
+        assert!(
+            conflicts(&at(base), &at(base)),
+            "events at the same address must stay ordered"
+        );
+        let overlapping = at(base + size / 2);
+        assert!(
+            conflicts(&at(base), &overlapping),
+            "a range overlapping a blocked texture must wait behind it"
+        );
+        assert!(
+            conflicts(&overlapping, &at(base)),
+            "overlap is detected in both directions"
+        );
+        assert!(
+            !conflicts(&at(base), &at(base + size)),
+            "ranges that only touch at their boundary are independent"
+        );
+        assert!(
+            !conflicts(&at(base), &at(base + 3 * size)),
+            "disjoint ranges are independent"
+        );
+    }
+
+    #[test]
+    fn deferred_pass_holds_order_and_overlaps_while_independent_addresses_run() {
+        let (shape, hosted) = (test_shape(), test_hosted());
+        let size = shape.len.max(1);
+        let base = 0x20_0000;
+        let head = late(&shape, &hosted, base);
+        let overlap = late(&shape, &hosted, base + size / 2);
+        let follower = late(&shape, &hosted, base);
+        let independent = late(&shape, &hosted, base + 2 * size);
+        let far = late(&shape, &hosted, base + 3 * size);
+        let mut deferred: VecDeque<Arc<Late>> = [
+            head.clone(),
+            overlap.clone(),
+            follower.clone(),
+            independent.clone(),
+            far.clone(),
+        ]
+        .into_iter()
+        .collect();
+        let mut blocked = Vec::new();
+        let mut seen = Vec::new();
+        deferred_pass(&mut blocked, &mut deferred, |late| {
+            seen.push(late.address);
+            if std::ptr::eq(late, head.as_ref()) {
+                Attempt::Blocked
+            } else {
+                *late.state() = Bytes::Read(None, 0);
+                Attempt::Done
+            }
+        });
+        assert_eq!(
+            seen,
+            [head.address, independent.address, far.address],
+            "only the blocked address and its overlapping range must wait"
+        );
+        assert_eq!(blocked.len(), 1, "one blocked head must remain");
+        assert!(
+            Arc::ptr_eq(&blocked[0], &head),
+            "the blocked event must stay the head of its address"
+        );
+        let remaining: Vec<u64> = deferred.iter().map(|late| late.address).collect();
+        assert_eq!(
+            remaining,
+            [overlap.address, follower.address],
+            "overlapping and same-address followers must keep arrival order"
+        );
+
+        // The drain settles the head; the overlapping follower becomes the
+        // next blocker and still holds the later event at the first address.
+        *head.state() = Bytes::Read(None, 0);
+        let mut seen = Vec::new();
+        deferred_pass(&mut blocked, &mut deferred, |late| {
+            seen.push(late.address);
+            if std::ptr::eq(late, overlap.as_ref()) {
+                Attempt::Blocked
+            } else {
+                *late.state() = Bytes::Dropped;
+                Attempt::Done
+            }
+        });
+        assert_eq!(
+            seen,
+            [overlap.address],
+            "a later blocker at the overlapping range must hold the follower"
+        );
+        let remaining: Vec<u64> = deferred.iter().map(|late| late.address).collect();
+        assert_eq!(
+            remaining,
+            [follower.address],
+            "the same-address follower must remain deferred behind the overlap"
+        );
+
+        // A release drops the blocker too: the follower can now be read.
+        *overlap.state() = Bytes::Dropped;
+        let mut seen = Vec::new();
+        deferred_pass(&mut blocked, &mut deferred, |late| {
+            seen.push(late.address);
+            *late.state() = Bytes::Read(None, 0);
+            Attempt::Done
+        });
+        assert_eq!(
+            seen,
+            [follower.address],
+            "once the blocker is dropped the follower must resume"
+        );
+        assert!(
+            blocked.is_empty() && deferred.is_empty(),
+            "settled and released work must leave the deferred queues empty"
+        );
+    }
+
+    #[test]
+    fn released_deferred_events_are_not_read() {
+        let (shape, hosted) = (test_shape(), test_hosted());
+        let size = shape.len.max(1);
+        let base = 0x30_0000;
+        let head = late(&shape, &hosted, base);
+        let follower = late(&shape, &hosted, base);
+        let independent = late(&shape, &hosted, base + size);
+        let mut deferred: VecDeque<Arc<Late>> =
+            [head.clone(), follower.clone(), independent.clone()]
+                .into_iter()
+                .collect();
+        let mut blocked = Vec::new();
+        let mut seen = Vec::new();
+        deferred_pass(&mut blocked, &mut deferred, |late| {
+            seen.push(late.address);
+            if std::ptr::eq(late, head.as_ref()) {
+                Attempt::Blocked
+            } else {
+                *late.state() = Bytes::Read(None, 0);
+                Attempt::Done
+            }
+        });
+        assert_eq!(
+            seen,
+            [head.address, independent.address],
+            "independent work must run while the head is blocked"
+        );
+        // A release in the blocked range dropped both the head and its
+        // deferred follower before the worker retries them.
+        *head.state() = Bytes::Dropped;
+        *follower.state() = Bytes::Dropped;
+        let mut seen = Vec::new();
+        deferred_pass(&mut blocked, &mut deferred, |late| {
+            seen.push(late.address);
+            unreachable!("a released upload must not be read")
+        });
+        assert!(
+            seen.is_empty(),
+            "neither a dropped head nor its dropped follower may be read"
+        );
+        assert!(
+            blocked.is_empty() && deferred.is_empty(),
+            "dropped work must be removed without waiting for the drain"
+        );
+    }
+
+    #[test]
+    fn a_drain_owned_read_defers_the_worker_and_its_followers_until_settled() {
+        let (shape, hosted) = (test_shape(), test_hosted());
+        let size = shape.len.max(1);
+        let base = 0x40_0000;
+        let head = late(&shape, &hosted, base);
+        *head.state() = Bytes::Reading;
+        let follower = late(&shape, &hosted, base);
+        let independent = late(&shape, &hosted, base + size);
+        let mut deferred: VecDeque<Arc<Late>> =
+            [head.clone(), follower.clone(), independent.clone()]
+                .into_iter()
+                .collect();
+        let mut blocked = Vec::new();
+        let mut seen = Vec::new();
+        deferred_pass(&mut blocked, &mut deferred, |late| {
+            seen.push(late.address);
+            if std::ptr::eq(late, head.as_ref()) {
+                let result = read_late(late, false);
+                assert_eq!(
+                    result,
+                    Attempt::Blocked,
+                    "a worker must defer a read the drain owns without waiting for it"
+                );
+                assert!(
+                    matches!(*late.state(), Bytes::Reading),
+                    "the drain's read must stay owned by the drain"
+                );
+                result
+            } else {
+                *late.state() = Bytes::Read(None, 0);
+                Attempt::Done
+            }
+        });
+        assert_eq!(
+            seen,
+            [head.address, independent.address],
+            "a drain-owned address must defer only its own range"
+        );
+        assert!(
+            deferred.len() == 1 && Arc::ptr_eq(&deferred[0], &follower),
+            "the follower must wait for the drain-owned read to settle"
+        );
+        *head.state() = Bytes::Read(None, 0);
+        let mut seen = Vec::new();
+        deferred_pass(&mut blocked, &mut deferred, |late| {
+            seen.push(late.address);
+            *late.state() = Bytes::Read(None, 0);
+            Attempt::Done
+        });
+        assert_eq!(
+            seen,
+            [follower.address],
+            "the drain's settlement must release the deferred follower"
+        );
+        assert!(
+            blocked.is_empty() && deferred.is_empty(),
+            "the deferred queues must be empty after settlement"
+        );
     }
 }
